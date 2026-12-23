@@ -48,20 +48,24 @@ public class MainActivity extends Base {
       default: return tr("تحسين الجودة", "Enhance");
     }
   }
+  void animate(View v, ValueAnimator a) {
+    v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+      public void onViewAttachedToWindow(View w) { a.start(); }
+      public void onViewDetachedFromWindow(View w) { a.cancel(); }
+    });
+    if (v.isAttachedToWindow()) a.start();
+  }
 
   class Sky extends Drawable {
     final Paint p = new Paint(1);
     float t;
-    Sky() {
+    Sky(View owner) {
       ValueAnimator a = ValueAnimator.ofFloat(0, 6.283f);
       a.setDuration(12000);
       a.setRepeatCount(-1);
       a.setInterpolator(null);
-      a.addUpdateListener(v -> {
-        t = (float) v.getAnimatedValue();
-        if (getCallback() == null) v.cancel(); else invalidateSelf();
-      });
-      box.post(a::start);
+      a.addUpdateListener(v -> { t = (float) v.getAnimatedValue(); invalidateSelf(); });
+      MainActivity.this.animate(owner, a);
     }
     public void draw(Canvas c) {
       float w = getBounds().width(), h = getBounds().height();
@@ -85,7 +89,7 @@ public class MainActivity extends Base {
     super.screen(title);
     ScrollView s = (ScrollView) box.getParent();
     s.setFillViewport(true);
-    s.setBackground(new Sky());
+    s.setBackground(new Sky(s));
     getWindow().setStatusBarColor(0xff2a0a5e);
     box.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
     box.setPadding(dp(16), dp(24), dp(16), dp(24));
@@ -113,7 +117,7 @@ public class MainActivity extends Base {
       glow.setStroke(dp(6), ((int) v.getAnimatedValue() << 24) | c);
       face.setStroke(dp(2), 0xff000000 | c);
     });
-    pulse.start();
+    animate(x, pulse);
     x.setOnTouchListener((v, e) -> {
       float k = e.getAction() == 0 || e.getAction() == 2 ? .94f : 1f;
       v.animate().scaleX(k).scaleY(k).setDuration(100).start();
