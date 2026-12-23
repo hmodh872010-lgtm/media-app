@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   push:
     paths-ignore: [config.json]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,7 +24,8 @@ jobs:
           gradle-version: '8.9'
       - run: |
           mkdir -p app/src/main/{java/com/media/app,python,assets,res/mipmap}
-          cp src/Main.java app/src/main/java/com/media/app/MainActivity.java
+          sed 's/class MainActivity/class Base/' src/Main.java > app/src/main/java/com/media/app/Base.java
+          cp src/Ui.java app/src/main/java/com/media/app/MainActivity.java
           curl -fL -o app/src/main/assets/cut.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx
           curl -fL -o app/src/main/assets/hd.onnx https://huggingface.co/momoapps/optimix-models/resolve/main/realesr-general-x4v3.onnx
           pip install pillow
@@ -30,7 +33,7 @@ jobs:
           import glob
           from PIL import Image
           f=[p for p in glob.glob('src/*') if p.lower().endswith(('.png','.jpg','.jpeg'))]
-          im=Image.open(f[0]).convert('RGBA').resize((512,512)) if f else Image.new('RGBA',(512,512),'#2481cc')
+          im=Image.open(f[0]).convert('RGBA').resize((512,512)) if f else Image.new('RGBA',(512,512),'#7b2ff7')
           im.save('app/src/main/res/mipmap/ic_launcher.png')
           "
           echo 'android.useAndroidX=true' > gradle.properties
@@ -57,8 +60,8 @@ jobs:
               applicationId 'com.media.app'
               minSdk 24
               targetSdk 34
-              versionCode 2
-              versionName '2.0'
+              versionCode 3
+              versionName '3.0'
               ndk { abiFilters 'arm64-v8a' }
             }
           }
@@ -90,13 +93,6 @@ jobs:
                   return y.prepare_filename(y.extract_info(url, download=True))
           EOF
       - run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: app
-          path: app/build/outputs/apk/debug/app-debug.apk
       - run: gh release create v${{ github.run_number }} app/build/outputs/apk/debug/app-debug.apk -R ${{ github.repository }} -n apk
         env:
           GH_TOKEN: ${{ github.token }}
-permissions:
-  contents: write
-          
