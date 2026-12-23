@@ -1,0 +1,161 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/com/media/app app/src/main/python app/src/main/res/mipmap
+          echo 'android.useAndroidX=true' > gradle.properties
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+            id 'com.android.application' version '8.7.3' apply false
+            id 'com.chaquo.python' version '16.0.0' apply false
+          }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins {
+            id 'com.android.application'
+            id 'com.chaquo.python'
+          }
+          android {
+            namespace 'com.media.app'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'com.media.app'
+              minSdk 24
+              targetSdk 34
+              versionCode 1
+              versionName '1.0'
+              ndk { abiFilters 'arm64-v8a' }
+            }
+          }
+          chaquopy {
+            defaultConfig {
+              version '3.12'
+              pip { install 'yt-dlp'; install 'certifi' }
+            }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="Install Media"
+                android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          if [ -f src/icon.png ]; then
+            cp src/icon.png app/src/main/res/mipmap/ic_launcher.png
+            sed -i 's/<application /<application android:icon="@mipmap\/ic_launcher" /' app/src/main/AndroidManifest.xml
+          fi
+          cat > app/src/main/python/dl.py <<'EOF'
+          import yt_dlp
+
+          def download(url, folder):
+              opts = {"format": "b[ext=mp4][format_id!=download]/b[format_id!=download]",
+                      "outtmpl": folder + "/%(id)s.%(ext)s", "noplaylist": True}
+              with yt_dlp.YoutubeDL(opts) as y:
+                  return y.prepare_filename(y.extract_info(url, download=True))
+          EOF
+          cat > app/src/main/java/com/media/app/MainActivity.java <<'EOF'
+          package com.media.app;
+
+          import android.app.Activity;
+          import android.content.ContentValues;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.MediaStore;
+          import android.widget.*;
+          import com.chaquo.python.Python;
+          import com.chaquo.python.android.AndroidPlatform;
+          import java.io.*;
+          import java.nio.file.Files;
+
+          public class MainActivity extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              if (!Python.isStarted()) Python.start(new AndroidPlatform(this));
+              LinearLayout box = new LinearLayout(this);
+              box.setOrientation(LinearLayout.VERTICAL);
+              box.setPadding(40, 120, 40, 40);
+              EditText link = new EditText(this);
+              link.setHint("الصق رابط الفيديو");
+              Button go = new Button(this);
+              go.setText("تنزيل");
+              TextView status = new TextView(this);
+              box.addView(link);
+              box.addView(go);
+              box.addView(status);
+              setContentView(box);
+              go.setOnClickListener(v -> {
+                String url = link.getText().toString().trim();
+                go.setEnabled(false);
+                status.setText("جار التحميل...");
+                new Thread(() -> {
+                  String result;
+                  try {
+                    String path = Python.getInstance().getModule("dl")
+                        .callAttr("download", url, getCacheDir().getPath()).toString();
+                    result = save(new File(path));
+                  } catch (Exception e) {
+                    result = "فشل: " + e.getMessage();
+                  }
+                  String text = result;
+                  runOnUiThread(() -> { status.setText(text); go.setEnabled(true); });
+                }).start();
+              });
+            }
+
+            String save(File file) throws IOException {
+              if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, file.getName());
+                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                  Files.copy(file.toPath(), out);
+                }
+                file.delete();
+                return "تم الحفظ بمجلد Download";
+              }
+              File target = new File(getExternalFilesDir(null), file.getName());
+              try (InputStream in = new FileInputStream(file);
+                   OutputStream out = new FileOutputStream(target)) {
+                byte[] buf = new byte[65536];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+              }
+              file.delete();
+              return "تم الحفظ: " + target.getPath();
+            }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: app/build/outputs/apk/debug/app-debug.apk
