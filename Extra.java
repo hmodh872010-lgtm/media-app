@@ -68,23 +68,16 @@ public class MainActivity extends Mid {
     LinearLayout top = new LinearLayout(this);
     top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
     if (share != null) share.setText(tr("🔗 مشاركة", "🔗 Share"));
-    for (Button b : new Button[]{lang, share}) {
+    if (help != null) help.setText(tr("📞 الدعم", "📞 Support"));
+    for (Button b : new Button[]{lang, share, help}) {
       if (b == null) continue;
       page.removeView(b);
-      b.setTextSize(14);
-      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(120), dp(54));
-      p.setMargins(0, 0, dp(8), 0);
+      b.setTextSize(13);
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(56), 1);
+      p.setMargins(dp(3), 0, dp(3), 0);
       top.addView(b, p);
     }
     page.addView(top, 0);
-    if (help == null) return;
-    help.setText(tr("📞 تواصل مع الدعم", "📞 Contact support"));
-    page.removeView(help);
-    for (int i = 1; i < page.getChildCount(); i++) {
-      View v = page.getChildAt(i);
-      if (v instanceof LinearLayout) { page.addView(help, i); return; }
-    }
-    page.addView(help);
   }
 
   @Override void page(JSONObject o) throws Exception {
