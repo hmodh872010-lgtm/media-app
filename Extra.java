@@ -50,10 +50,41 @@ public class MainActivity extends Mid {
       home();
     });
     box.removeView(x);
-    x.setTextSize(14);
-    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(110), dp(52));
-    p.gravity = Gravity.LEFT;
-    box.addView(x, 0, p);
+    box.addView(x, 0);
+    LinearLayout page = box;
+    page.post(() -> arrange(page));
+  }
+
+  Button find(LinearLayout page, String start) {
+    for (int i = 0; i < page.getChildCount(); i++) {
+      View v = page.getChildAt(i);
+      if (v instanceof Button && ((Button) v).getText().toString().startsWith(start)) return (Button) v;
+    }
+    return null;
+  }
+
+  void arrange(LinearLayout page) {
+    Button lang = find(page, "🌐"), share = find(page, "🔗"), help = find(page, "📞");
+    LinearLayout top = new LinearLayout(this);
+    top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+    if (share != null) share.setText(tr("🔗 مشاركة", "🔗 Share"));
+    for (Button b : new Button[]{lang, share}) {
+      if (b == null) continue;
+      page.removeView(b);
+      b.setTextSize(14);
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(120), dp(54));
+      p.setMargins(0, 0, dp(8), 0);
+      top.addView(b, p);
+    }
+    page.addView(top, 0);
+    if (help == null) return;
+    help.setText(tr("📞 تواصل مع الدعم", "📞 Contact support"));
+    page.removeView(help);
+    for (int i = 1; i < page.getChildCount(); i++) {
+      View v = page.getChildAt(i);
+      if (v instanceof LinearLayout) { page.addView(help, i); return; }
+    }
+    page.addView(help);
   }
 
   @Override void page(JSONObject o) throws Exception {
