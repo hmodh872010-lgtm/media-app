@@ -31,8 +31,9 @@ jobs:
           mkdir -p $J app/src/main/{python,assets,res/mipmap}
           sed 's/class MainActivity/class Base/' src/Main.java > $J/Base.java
           sed 's/MainActivity/Mid/g' src/Ui.java > $J/Mid.java
-          sed 's/class MainActivity/class Extra/' src/Extra.java > $J/Extra.java
-          cp src/Pro.java $J/MainActivity.java
+          sed 's/MainActivity/Extra/g' src/Extra.java > $J/Extra.java
+          sed 's/MainActivity/Pro/g' src/Pro.java > $J/Pro.java
+          cp src/Rate.java $J/MainActivity.java
           python3 - <<'EOF'
           p = 'app/src/main/java/com/media/app/Base.java'
           s = open(p, encoding='utf-8').read()
