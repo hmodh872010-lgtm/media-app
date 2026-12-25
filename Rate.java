@@ -12,27 +12,57 @@ import android.widget.*;
 import org.json.*;
 import java.io.*;
 import java.net.*;
-import java.util.Random;
 
 public class MainActivity extends Pro {
-  Bitmap photo, mylogo;
+  Bitmap photo, frame;
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
     new Thread(() -> {
-      photo = picture("tree.png");
-      mylogo = picture("logo.png");
+      photo = picture("tree.png", false);
+      frame = picture("logo.png", true);
       runOnUiThread(() -> { try { if (atHome) home(); } catch (Exception e) { toast(e); } });
     }).start();
   }
 
-  Bitmap picture(String name) {
+  Bitmap picture(String name, boolean hole) {
     File f = new File(getFilesDir(), "my_" + name);
     try {
-      byte[] data = read(new URL("https://raw.githubusercontent.com/" + REPO + "/main/logos/" + name).openStream());
-      try (OutputStream o = new FileOutputStream(f)) { o.write(data); }
-    } catch (Exception ignored) {}
-    return BitmapFactory.decodeFile(f.getPath());
+      if (!f.exists()) {
+        byte[] data = read(new URL("https://raw.githubusercontent.com/" + REPO + "/main/logos/" + name).openStream());
+        try (OutputStream o = new FileOutputStream(f)) { o.write(data); }
+      }
+      Bitmap b = BitmapFactory.decodeFile(f.getPath());
+      float k = Math.min(1f, 800f / Math.max(b.getWidth(), b.getHeight()));
+      return clear(Bitmap.createScaledBitmap(b, (int) (b.getWidth() * k), (int) (b.getHeight() * k), true), hole);
+    } catch (Exception e) { return null; }
+  }
+
+  Bitmap clear(Bitmap src, boolean hole) {
+    int w = src.getWidth(), h = src.getHeight();
+    int[] p = new int[w * h], stack = new int[w * h];
+    src.getPixels(p, 0, w, 0, 0, w, h);
+    boolean[] seen = new boolean[w * h];
+    int top = 0;
+    for (int i = 0; i < w * h; i++) {
+      int x = i % w, y = i / w;
+      if (x == 0 || y == 0 || x == w - 1 || y == h - 1 || (hole && x == w / 2 && y == h / 2)) {
+        seen[i] = true;
+        stack[top++] = i;
+      }
+    }
+    while (top > 0) {
+      int i = stack[--top], c = p[i];
+      if (Color.alpha(c) > 20 && Math.min(Color.red(c), Math.min(Color.green(c), Color.blue(c))) < 228) continue;
+      p[i] = 0;
+      int[] next = {i % w > 0 ? i - 1 : -1, i % w < w - 1 ? i + 1 : -1, i - w, i + w};
+      for (int n : next)
+        if (n >= 0 && n < w * h && !seen[n]) {
+          seen[n] = true;
+          stack[top++] = n;
+        }
+    }
+    return Bitmap.createBitmap(p, w, h, Bitmap.Config.ARGB_8888);
   }
 
   class Tree extends Drawable {
@@ -42,7 +72,7 @@ public class MainActivity extends Pro {
       float w = getBounds().width(), h = getBounds().height();
       float k = Math.min(w / photo.getWidth(), h / photo.getHeight());
       float x = (w - photo.getWidth() * k) / 2, y = h - photo.getHeight() * k;
-      p.setAlpha(light() ? 120 : 175);
+      p.setAlpha(light() ? 120 : 150);
       c.drawBitmap(photo, null, new RectF(x, y, w - x, h), p);
     }
     public void setAlpha(int a) {}
@@ -77,47 +107,34 @@ public class MainActivity extends Pro {
 
   @Override void screen(String title) {
     super.screen(title);
-    if (!holiday()) return;
     ScrollView s = (ScrollView) box.getParent();
-    Drawable sky = s.getBackground();
-    s.setBackground(null);
-    s.setBackground(new LayerDrawable(new Drawable[]{sky, new Tree()}));
-    s.setForeground(new Flakes(s));
+    if (holiday()) {
+      Drawable sky = s.getBackground();
+      s.setBackground(null);
+      s.setBackground(new LayerDrawable(new Drawable[]{sky, new Tree()}));
+      s.setForeground(new Flakes(s));
+    }
+    box.setAlpha(0);
+    box.setTranslationX(dp(90));
+    box.setScaleX(.9f);
+    box.setScaleY(.9f);
+    box.animate().alpha(1).translationX(0).scaleX(1).scaleY(1).setDuration(380)
+        .setInterpolator(new android.view.animation.DecelerateInterpolator());
   }
 
-  Drawable wreath() {
-    int size = dp(176);
+  Drawable framed() {
+    int size = dp(190);
     Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
     Canvas c = new Canvas(b);
-    Paint p = new Paint(3);
-    Random r = new Random(3);
-    float m = size / 2f;
+    Drawable icon = getApplicationInfo().loadIcon(getPackageManager());
     Path circle = new Path();
-    circle.addCircle(m, m, dp(64), Path.Direction.CW);
+    circle.addCircle(size / 2f, size / 2f, dp(56), Path.Direction.CW);
     c.save();
     c.clipPath(circle);
-    Rect area = new Rect((int) m - dp(66), (int) m - dp(66), (int) m + dp(66), (int) m + dp(66));
-    if (mylogo != null) c.drawBitmap(mylogo, null, area, p);
-    else {
-      Drawable icon = getApplicationInfo().loadIcon(getPackageManager());
-      icon.setBounds(area);
-      icon.draw(c);
-    }
+    icon.setBounds(size / 2 - dp(58), size / 2 - dp(58), size / 2 + dp(58), size / 2 + dp(58));
+    icon.draw(c);
     c.restore();
-    p.setStrokeWidth(dp(1));
-    int[] greens = {0xff0b4d2c, 0xff1f8a4c, 0xff2fa862};
-    for (int i = 0; i < 900; i++) {
-      double a = r.nextDouble() * 6.283, turn = r.nextDouble() * 6.283;
-      float d = dp(68) + r.nextInt(dp(9)), x = m + d * (float) Math.cos(a), y = m + d * (float) Math.sin(a);
-      p.setColor(greens[i % 3]);
-      c.drawLine(x, y, x + dp(10) * (float) Math.cos(turn), y + dp(10) * (float) Math.sin(turn), p);
-    }
-    for (int i = 0; i < 70; i++) {
-      double a = 3.5 + r.nextDouble() * 2.4;
-      float d = dp(68) + r.nextInt(dp(12));
-      p.setColor(i % 8 == 0 ? 0xffd92b3a : 0xffdff4ff);
-      c.drawCircle(m + d * (float) Math.cos(a), m + d * (float) Math.sin(a), dp(1) + r.nextInt(dp(3)), p);
-    }
+    if (frame != null) c.drawBitmap(frame, null, new Rect(0, 0, size, size), new Paint(3));
     Drawable out = new BitmapDrawable(getResources(), b);
     out.setBounds(0, 0, size, size);
     return out;
@@ -129,12 +146,16 @@ public class MainActivity extends Pro {
       for (int i = 0; i < box.getChildCount(); i++) {
         View v = box.getChildAt(i);
         if (v instanceof TextView && !(v instanceof Button) && ((TextView) v).getCompoundDrawables()[1] != null) {
-          ((TextView) v).setCompoundDrawables(null, wreath(), null, null);
+          ((TextView) v).setCompoundDrawables(null, framed(), null, null);
           break;
         }
       }
     if (cfg.getBoolean("maint")) return;
-    button(tr("🌍 تنزيل من Chrome (رابط مباشر)", "🌍 Direct link download"), "#00d4ff", () -> web(""));
+    Button chrome = button(tr("🌍 تنزيل من Google Chrome", "🌍 Download from Chrome"), "#00d4ff", () -> web(""));
+    box.removeView(chrome);
+    int at = 0;
+    while (at < box.getChildCount() && !(box.getChildAt(at) instanceof LinearLayout)) at++;
+    box.addView(chrome, at);
     if (on("rate")) button(tr("⭐ قيّم التطبيق", "⭐ Rate the app"), "#ffb300", this::rate);
   }
 
@@ -152,16 +173,18 @@ public class MainActivity extends Pro {
   }
 
   void web(String start) throws Exception {
-    screen(tr("🌍 رابط مباشر", "🌍 Direct link"));
-    text(tr("👇 الصق رابط الفيديو أو الصورة أو الملف", "👇 Paste the file link"));
+    screen(tr("🌍 من Chrome", "🌍 From Chrome"));
+    text(tr("بـ Chrome اضغط مطولاً على الفيديو أو الصورة، انسخ الرابط والصقه هون 👇",
+        "In Chrome long-press the media, copy its link, paste below 👇"));
     EditText link = new EditText(this);
     link.setText(start);
     link.setHint("https://...");
     link.setSingleLine(true);
-    link.setTextColor(Color.WHITE);
+    link.setTextColor(light() ? 0xff1d0b3a : Color.WHITE);
     link.setBackground(field());
     link.setPadding(dp(18), dp(20), dp(18), dp(20));
     box.addView(link);
+    button(tr("🌐 افتح Chrome", "🌐 Open Chrome"), "#00d4ff", () -> open("https://www.google.com"));
     button(tr("📋 لصق الرابط", "📋 Paste"), "#c77dff", () -> {
       android.content.ClipData clip = ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
       if (clip != null) link.setText(clip.getItemAt(0).coerceToText(this));
@@ -183,8 +206,7 @@ public class MainActivity extends Pro {
     String name = URLUtil.guessFileName(c.getURL().toString(), c.getHeaderField("Content-Disposition"), c.getContentType());
     c.disconnect();
     if (type.startsWith("text/html")) {
-      runOnUiThread(() -> status.setText(tr("هاد رابط صفحة مو ملف. بـ Chrome اضغط مطولاً على الفيديو أو الصورة وانسخ رابطه",
-          "This is a web page, not a file link")));
+      runOnUiThread(() -> status.setText(tr("هاد رابط صفحة مو ملف", "This is a web page, not a file")));
       return;
     }
     DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
