@@ -1,70 +1,49 @@
 package com.media.app;
 import android.animation.ValueAnimator;
-import android.app.AlertDialog;
+import android.app.*;
+import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.net.Uri;
+import android.os.*;
 import android.view.View;
+import android.webkit.URLUtil;
 import android.widget.*;
 import org.json.*;
+import java.io.*;
+import java.net.*;
 import java.util.Random;
 
 public class MainActivity extends Pro {
-  Bitmap tree;
+  Bitmap photo, mylogo;
 
-  void needles(Canvas c, Paint p, Random r, float x, float y, float len) {
-    int[] greens = {0xff0b4d2c, 0xff14663a, 0xff1f8a4c, 0xff2fa862};
-    p.setStrokeWidth(dp(1));
-    for (int i = 0; i < 5; i++) {
-      double a = r.nextDouble() * 6.283;
-      p.setColor(greens[r.nextInt(4)]);
-      c.drawLine(x, y, x + len * (float) Math.cos(a), y + len * (float) Math.sin(a), p);
-    }
+  @Override protected void onCreate(Bundle b) {
+    super.onCreate(b);
+    new Thread(() -> {
+      photo = picture("tree.png");
+      mylogo = picture("logo.png");
+      runOnUiThread(() -> { try { if (atHome) home(); } catch (Exception e) { toast(e); } });
+    }).start();
   }
 
-  Bitmap makeTree(int w, int h) {
-    Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-    Canvas c = new Canvas(b);
-    Paint p = new Paint(1);
-    Random r = new Random(7);
-    float cx = w / 2f, top = h * .12f, bottom = h * .9f;
-    p.setColor(0xff4a2c17);
-    c.drawRect(cx - w * .035f, top + dp(30), cx + w * .035f, h * .97f, p);
-    for (float y = top; y < bottom; y += h * .02f) {
-      float half = dp(14) + (y - top) / (bottom - top) * w * .45f;
-      for (int side = -1; side <= 1; side += 2) {
-        float reach = half * (.8f + r.nextFloat() * .3f);
-        for (float d = 0; d < reach; d += dp(4))
-          needles(c, p, r, cx + side * d, y + d * .28f + r.nextInt(dp(6)), dp(11));
-        p.setColor(0xddeef8ff);
-        c.drawOval(cx + side * reach - dp(9), y + reach * .28f - dp(5),
-            cx + side * reach + dp(9), y + reach * .28f + dp(1), p);
-      }
-    }
-    int[] lights = {0xffff4d4d, 0xffffd23f, 0xff4dc3ff, 0xffff7ad9};
-    for (int i = 0; i < 45; i++) {
-      float y = top + r.nextFloat() * (bottom - top);
-      float x = cx + (r.nextFloat() * 2 - 1) * (y - top) / (bottom - top) * w * .4f;
-      int color = lights[i % 4];
-      p.setColor(color & 0x55ffffff);
-      c.drawCircle(x, y, dp(9), p);
-      p.setColor(color);
-      c.drawCircle(x, y, dp(4), p);
-    }
-    p.setColor(0xffffd700);
-    p.setTextSize(dp(42));
-    p.setTextAlign(Paint.Align.CENTER);
-    c.drawText("★", cx, top + dp(8), p);
-    return b;
+  Bitmap picture(String name) {
+    File f = new File(getFilesDir(), "my_" + name);
+    try {
+      byte[] data = read(new URL("https://raw.githubusercontent.com/" + REPO + "/main/logos/" + name).openStream());
+      try (OutputStream o = new FileOutputStream(f)) { o.write(data); }
+    } catch (Exception ignored) {}
+    return BitmapFactory.decodeFile(f.getPath());
   }
 
   class Tree extends Drawable {
-    final Paint p = new Paint(2);
+    final Paint p = new Paint(3);
     public void draw(Canvas c) {
-      int w = getBounds().width(), h = getBounds().height();
-      if (w <= 0 || h <= 0) return;
-      if (tree == null || tree.getWidth() != w || tree.getHeight() != h) tree = makeTree(w, h);
-      p.setAlpha(light() ? 110 : 165);
-      c.drawBitmap(tree, 0, 0, p);
+      if (photo == null) return;
+      float w = getBounds().width(), h = getBounds().height();
+      float k = Math.min(w / photo.getWidth(), h / photo.getHeight());
+      float x = (w - photo.getWidth() * k) / 2, y = h - photo.getHeight() * k;
+      p.setAlpha(light() ? 120 : 175);
+      c.drawBitmap(photo, null, new RectF(x, y, w - x, h), p);
     }
     public void setAlpha(int a) {}
     public void setColorFilter(ColorFilter f) {}
@@ -110,46 +89,33 @@ public class MainActivity extends Pro {
     int size = dp(176);
     Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
     Canvas c = new Canvas(b);
-    Paint p = new Paint(1);
+    Paint p = new Paint(3);
     Random r = new Random(3);
     float m = size / 2f;
-    Drawable icon = getApplicationInfo().loadIcon(getPackageManager());
     Path circle = new Path();
-    circle.addCircle(m, m, dp(62), Path.Direction.CW);
+    circle.addCircle(m, m, dp(64), Path.Direction.CW);
     c.save();
     c.clipPath(circle);
-    icon.setBounds((int) m - dp(66), (int) m - dp(66), (int) m + dp(66), (int) m + dp(66));
-    icon.draw(c);
+    Rect area = new Rect((int) m - dp(66), (int) m - dp(66), (int) m + dp(66), (int) m + dp(66));
+    if (mylogo != null) c.drawBitmap(mylogo, null, area, p);
+    else {
+      Drawable icon = getApplicationInfo().loadIcon(getPackageManager());
+      icon.setBounds(area);
+      icon.draw(c);
+    }
     c.restore();
-    for (int i = 0; i < 260; i++) {
-      double a = i / 260.0 * 6.283;
-      float d = dp(68) + r.nextInt(dp(9));
-      needles(c, p, r, m + d * (float) Math.cos(a), m + d * (float) Math.sin(a), dp(11));
+    p.setStrokeWidth(dp(1));
+    int[] greens = {0xff0b4d2c, 0xff1f8a4c, 0xff2fa862};
+    for (int i = 0; i < 900; i++) {
+      double a = r.nextDouble() * 6.283, turn = r.nextDouble() * 6.283;
+      float d = dp(68) + r.nextInt(dp(9)), x = m + d * (float) Math.cos(a), y = m + d * (float) Math.sin(a);
+      p.setColor(greens[i % 3]);
+      c.drawLine(x, y, x + dp(10) * (float) Math.cos(turn), y + dp(10) * (float) Math.sin(turn), p);
     }
-    for (int i = 0; i < 9; i++) {
-      double a = i * .698 + .2;
-      float x = m + dp(72) * (float) Math.cos(a), y = m + dp(72) * (float) Math.sin(a);
-      p.setColor(0xffd92b3a);
-      c.drawCircle(x, y, dp(5), p);
-      c.drawCircle(x + dp(7), y + dp(3), dp(4), p);
-    }
-    p.setStyle(Paint.Style.STROKE);
-    p.setStrokeWidth(dp(4));
-    p.setColor(0xeecfefff);
-    c.drawCircle(m, m, dp(63), p);
-    p.setStyle(Paint.Style.FILL);
-    for (int i = -4; i <= 4; i++) {
-      float x = m + i * dp(11), y = m + (float) Math.sqrt(dp(63) * dp(63) - (i * dp(11)) * (i * dp(11)));
-      Path ice = new Path();
-      ice.moveTo(x - dp(4), y - dp(2));
-      ice.lineTo(x + dp(4), y - dp(2));
-      ice.lineTo(x, y + dp(9 + r.nextInt(12)));
-      ice.close();
-      c.drawPath(ice, p);
-    }
-    for (int i = 0; i < 60; i++) {
-      double a = 3.6 + r.nextDouble() * 2.2;
-      float d = dp(70) + r.nextInt(dp(10));
+    for (int i = 0; i < 70; i++) {
+      double a = 3.5 + r.nextDouble() * 2.4;
+      float d = dp(68) + r.nextInt(dp(12));
+      p.setColor(i % 8 == 0 ? 0xffd92b3a : 0xffdff4ff);
       c.drawCircle(m + d * (float) Math.cos(a), m + d * (float) Math.sin(a), dp(1) + r.nextInt(dp(3)), p);
     }
     Drawable out = new BitmapDrawable(getResources(), b);
@@ -162,35 +128,89 @@ public class MainActivity extends Pro {
     if (holiday())
       for (int i = 0; i < box.getChildCount(); i++) {
         View v = box.getChildAt(i);
-        if (v instanceof TextView && !(v instanceof Button)
-            && ((TextView) v).getCompoundDrawables()[1] != null) {
+        if (v instanceof TextView && !(v instanceof Button) && ((TextView) v).getCompoundDrawables()[1] != null) {
           ((TextView) v).setCompoundDrawables(null, wreath(), null, null);
           break;
         }
       }
-    if (on("rate") && !cfg.getBoolean("maint"))
-      button(tr("⭐ قيّم التطبيق", "⭐ Rate the app"), "#ffb300", this::rate);
+    if (cfg.getBoolean("maint")) return;
+    button(tr("🌍 تنزيل من Chrome (رابط مباشر)", "🌍 Direct link download"), "#00d4ff", () -> web(""));
+    if (on("rate")) button(tr("⭐ قيّم التطبيق", "⭐ Rate the app"), "#ffb300", this::rate);
+  }
+
+  @Override void shared(Intent i) {
+    String text = i.getStringExtra(Intent.EXTRA_TEXT);
+    if (text == null) return;
+    for (String w : text.split("\\s+")) {
+      if (!w.startsWith("http")) continue;
+      String host = String.valueOf(Uri.parse(w).getHost());
+      if (host.matches(".*(tiktok|instagram|youtu|pinterest|pin\\.it|twitter).*") || host.matches("(.*\\.)?x\\.com"))
+        super.shared(i);
+      else try { web(w); } catch (Exception e) { toast(e); }
+      return;
+    }
+  }
+
+  void web(String start) throws Exception {
+    screen(tr("🌍 رابط مباشر", "🌍 Direct link"));
+    text(tr("👇 الصق رابط الفيديو أو الصورة أو الملف", "👇 Paste the file link"));
+    EditText link = new EditText(this);
+    link.setText(start);
+    link.setHint("https://...");
+    link.setSingleLine(true);
+    link.setTextColor(Color.WHITE);
+    link.setBackground(field());
+    link.setPadding(dp(18), dp(20), dp(18), dp(20));
+    box.addView(link);
+    button(tr("📋 لصق الرابط", "📋 Paste"), "#c77dff", () -> {
+      android.content.ClipData clip = ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+      if (clip != null) link.setText(clip.getItemAt(0).coerceToText(this));
+    });
+    button(tr("⬇️ تنزيل", "⬇️ Download"), "#31a24c", () -> {
+      String url = link.getText().toString().trim();
+      if (!url.startsWith("http")) { toast(tr("الصق رابط أولاً", "Paste a link first")); return; }
+      status.setText(tr("عم افحص الرابط...", "Checking..."));
+      work(() -> direct(url));
+    });
+    button(tr("رجوع", "Back"), "#8888aa", this::home);
+  }
+
+  void direct(String url) throws Exception {
+    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+    c.setRequestMethod("HEAD");
+    c.setRequestProperty("User-Agent", "Mozilla/5.0");
+    String type = String.valueOf(c.getContentType());
+    String name = URLUtil.guessFileName(c.getURL().toString(), c.getHeaderField("Content-Disposition"), c.getContentType());
+    c.disconnect();
+    if (type.startsWith("text/html")) {
+      runOnUiThread(() -> status.setText(tr("هاد رابط صفحة مو ملف. بـ Chrome اضغط مطولاً على الفيديو أو الصورة وانسخ رابطه",
+          "This is a web page, not a file link")));
+      return;
+    }
+    DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+    r.setTitle(name);
+    r.addRequestHeader("User-Agent", "Mozilla/5.0");
+    r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+    if (Build.VERSION.SDK_INT >= 29) r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+    else r.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name);
+    ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+    hit("uses", today());
+    runOnUiThread(() -> status.setText(tr("✅ بلّش التنزيل، تابعه من الإشعارات", "✅ Started, see notifications")));
   }
 
   void rate() {
-    if (!pref("rated", "").isEmpty()) {
-      toast(tr("وصلنا تقييمك، شكراً ❤️", "You already rated, thanks ❤️"));
-      return;
-    }
-    String[] stars = {"⭐⭐⭐⭐⭐", "⭐⭐⭐⭐", "⭐⭐⭐", "⭐⭐", "⭐"};
+    if (!pref("rated", "").isEmpty()) { toast(tr("وصلنا تقييمك ❤️", "Already rated ❤️")); return; }
     new AlertDialog.Builder(this).setTitle(tr("قيّم التطبيق", "Rate the app"))
-        .setItems(stars, (d, w) -> {
+        .setItems(new String[]{"⭐⭐⭐⭐⭐", "⭐⭐⭐⭐", "⭐⭐⭐", "⭐⭐", "⭐"}, (d, w) -> {
           getPreferences(0).edit().putString("rated", "" + (5 - w)).apply();
           hit("r_" + (5 - w));
-          toast(tr("شكراً على تقييمك ❤️", "Thanks for rating ❤️"));
+          toast(tr("شكراً ❤️", "Thanks ❤️"));
         }).show();
   }
 
   @Override void admin() throws Exception {
     super.admin();
-    TextView t = text("⭐ جار جلب التقييمات...");
-    t.setTextSize(19);
-    t.setBackground(field());
+    TextView t = text("⭐ ...");
     box.removeView(t);
     box.addView(t, 1);
     new Thread(() -> {
@@ -200,16 +220,13 @@ public class MainActivity extends Pro {
         count += v;
         sum += v * n;
       }
-      String s = count == 0 ? "⭐ ما في تقييمات لسا"
-          : "⭐ المعدل: " + String.format(java.util.Locale.US, "%.1f", (double) sum / count)
-              + " من 5\n🗳 عدد التقييمات: " + count;
+      String s = "⭐ التقييمات: " + count + (count == 0 ? "" : " | المعدل: "
+          + String.format(java.util.Locale.US, "%.1f", (double) sum / count));
       runOnUiThread(() -> t.setText(s));
     }).start();
     Switch s = new Switch(this);
     s.setText("زر التقييم");
-    s.setTextSize(19);
     s.setTextColor(light() ? 0xff1d0b3a : 0xffffffff);
-    s.setPadding(30, 30, 30, 30);
     s.setChecked(on("rate"));
     s.setOnCheckedChangeListener((v, checked) -> {
       try {
