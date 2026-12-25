@@ -1,9 +1,11 @@
 package com.media.app;
 import android.content.*;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
 import android.graphics.Color;
+import android.text.*;
 import android.view.View;
 import android.widget.*;
 import com.chaquo.python.*;
@@ -32,7 +34,7 @@ public class MainActivity extends Extra {
     "        t = d.get('total_bytes') or d.get('total_bytes_estimate')",
     "        if t: cb.progress(int(d.get('downloaded_bytes', 0) * 100 / t))",
     "    def run(f):",
-    "        o = {'format': f, 'outtmpl': folder + '/%(id)s.%(format_id)s.%(ext)s', 'noplaylist': True, 'progress_hooks': [hook]}",
+    "        o = {'format': f, 'outtmpl': folder + '/%(title).80B~%(format_id)s.%(ext)s', 'noplaylist': True, 'progress_hooks': [hook]}",
     "        if q in ('1080', '720'): o['format_sort'] = ['res:' + q]",
     "        with yt_dlp.YoutubeDL(o) as y:",
     "            return y.prepare_filename(y.extract_info(url, download=True))",
@@ -49,13 +51,24 @@ public class MainActivity extends Extra {
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
+    try {
+      long mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+      if (Long.parseLong(pref("upd_tag", "0")) > mine) {
+        apkUrl = pref("upd_url", null);
+        if (atHome) home();
+      }
+    } catch (Exception ignored) {}
     new Thread(() -> {
       try {
         JSONObject r = new JSONObject(http("GET", API + "/releases/latest", null));
         long mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
-        if (Long.parseLong(r.getString("tag_name").substring(1)) <= mine) return;
-        apkUrl = r.getJSONArray("assets").getJSONObject(0).getString("browser_download_url");
-        runOnUiThread(() -> { try { if (atHome) home(); } catch (Exception e) { toast(e); } });
+        String tag = r.getString("tag_name").substring(1);
+        if (Long.parseLong(tag) <= mine) return;
+        String url = r.getJSONArray("assets").getJSONObject(0).getString("browser_download_url");
+        getPreferences(0).edit().putString("upd_url", url).putString("upd_tag", tag).apply();
+        boolean fresh = apkUrl == null;
+        apkUrl = url;
+        if (fresh) runOnUiThread(() -> { try { if (atHome) home(); } catch (Exception e) { toast(e); } });
       } catch (Exception ignored) {}
     }).start();
     if (b == null) shared(getIntent());
@@ -131,7 +144,7 @@ public class MainActivity extends Extra {
       Switch s = new Switch(this);
       s.setText(f[1]);
       s.setTextSize(19);
-      s.setTextColor(Color.WHITE);
+      s.setTextColor(light() ? 0xff1d0b3a : Color.WHITE);
       s.setPadding(30, 30, 30, 30);
       s.setChecked(on(f[0]));
       s.setOnCheckedChangeListener((v, checked) -> {
@@ -144,6 +157,13 @@ public class MainActivity extends Extra {
       });
       box.addView(s);
     }
+  }
+
+  @Override void actions(Uri file, String type) {
+    try (Cursor c = getContentResolver().query(file, new String[]{"_display_name"}, null, null, null)) {
+      if (c != null && c.moveToFirst()) text(c.getString(0));
+    } catch (Exception ignored) {}
+    super.actions(file, type);
   }
 
   void update() {
@@ -181,33 +201,52 @@ public class MainActivity extends Extra {
     String q = pref("q", "best");
     return !on("quality") || (q.equals("audio") && !on("audio")) ? "best" : q;
   }
-  String quality() {
-    switch (chosen()) {
-      case "1080": return "1080p";
-      case "720": return "720p";
-      case "audio": return tr("صوت بس", "Audio only");
-      default: return tr("أفضل جودة", "Best");
-    }
-  }
 
   @Override void page(JSONObject o) throws Exception {
     super.page(o);
     if (!on("quality") || o.getString("id").equals("pin")) return;
+    EditText link = null;
+    Button get = null;
     for (int i = 0; i < box.getChildCount(); i++) {
-      if (!(box.getChildAt(i) instanceof Button)
-          || !((Button) box.getChildAt(i)).getText().toString().startsWith("⬇️")) continue;
-      Button b = button("🎚 " + quality(), "#c77dff", () -> {});
-      b.setOnClickListener(v -> {
-        String now = chosen();
-        String next = now.equals("best") ? "1080" : now.equals("1080") ? "720"
-            : now.equals("720") && on("audio") ? "audio" : "best";
-        getPreferences(0).edit().putString("q", next).apply();
-        b.setText("🎚 " + quality());
-      });
-      box.removeView(b);
-      box.addView(b, i);
-      break;
+      View v = box.getChildAt(i);
+      if (v instanceof EditText) link = (EditText) v;
+      if (v instanceof Button && ((Button) v).getText().toString().startsWith("⬇️")) get = (Button) v;
     }
+    if (link == null || get == null) return;
+    Button hidden = get;
+    hidden.setVisibility(View.GONE);
+    LinearLayout menu = new LinearLayout(this);
+    menu.setOrientation(LinearLayout.VERTICAL);
+    menu.setVisibility(View.GONE);
+    TextView title = new TextView(this);
+    title.setText(tr("👇 اختار شو بدك تنزّل", "👇 Choose what to download"));
+    title.setTextColor(Color.WHITE);
+    title.setTextSize(17);
+    title.setGravity(17);
+    menu.addView(title);
+    LinearLayout first = new LinearLayout(this), second = new LinearLayout(this);
+    menu.addView(first);
+    menu.addView(second);
+    option(first, tr("✨ أفضل جودة", "✨ Best"), "#c77dff", "best", hidden);
+    option(first, "🎬 1080p", "#00d4ff", "1080", hidden);
+    option(second, "📱 720p", "#31a24c", "720", hidden);
+    if (on("audio")) option(second, tr("🎵 صوت بس", "🎵 Audio"), "#ffb300", "audio", hidden);
+    box.addView(menu, box.indexOfChild(hidden));
+    link.addTextChangedListener(new TextWatcher() {
+      public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+      public void onTextChanged(CharSequence s, int a, int b, int c) {}
+      public void afterTextChanged(Editable s) {
+        menu.setVisibility(s.toString().trim().startsWith("http") ? View.VISIBLE : View.GONE);
+      }
+    });
+  }
+
+  void option(LinearLayout row, String label, String color, String q, Button start) {
+    cell(row, label, color, 68, () -> {
+      getPreferences(0).edit().putString("q", q).apply();
+      shown = -1;
+      start.performClick();
+    });
   }
 
   @Override void fetch(String url) throws Exception {
@@ -219,7 +258,9 @@ public class MainActivity extends Extra {
     File result = new File(files[0]);
     String ext = files.length == 2 ? ".mp4" : files[0].substring(files[0].lastIndexOf('.'));
     if (q.equals("audio") && ext.equals(".mp4")) ext = ".m4a";
-    String file = "InstallMedia_" + System.currentTimeMillis() + ext;
+    int cut = result.getName().lastIndexOf('~');
+    String title = cut > 0 ? result.getName().substring(0, cut) : "InstallMedia_" + System.currentTimeMillis();
+    String file = title + ext;
     if (files.length == 2) {
       result = new File(getCacheDir(), file);
       merge(files, result);
