@@ -1,8 +1,6 @@
 package com.media.app;
-import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.view.View;
@@ -12,11 +10,34 @@ import org.json.*;
 public class MainActivity extends Fun {
   String tab = "";
 
+  void glow(View v, int c) {
+    GradientDrawable g = shape((c & 0xffffff) | 0x77000000);
+    g.setStroke(dp(6), c | 0xff000000);
+    v.setOnTouchListener((view, e) -> {
+      int act = e.getAction();
+      if (act == 0) {
+        g.setAlpha(255);
+        view.setForeground(g);
+        view.animate().scaleX(.95f).scaleY(.95f).setDuration(80).start();
+      } else if (act == 1 || act == 3) {
+        view.animate().scaleX(1).scaleY(1).setDuration(120).start();
+        android.animation.ValueAnimator fade = android.animation.ValueAnimator.ofInt(255, 0);
+        fade.addUpdateListener(a -> g.setAlpha((int) a.getAnimatedValue()));
+        fade.setDuration(500);
+        fade.start();
+      }
+      return false;
+    });
+  }
+
   @Override Button button(String label, String color, Act a) {
-    Button x = super.button(label, color, a);
+    Button[] me = new Button[1];
+    Button x = super.button(label, color, () -> me[0].postDelayed(() -> {
+      try { a.run(); } catch (Exception e) { toast(e); }
+    }, 200));
+    me[0] = x;
     x.setTextSize(15);
-    x.setForeground(new RippleDrawable(ColorStateList.valueOf(0xaa000000 | (Color.parseColor(color) & 0xffffff)),
-        null, shape(0xffffffff)));
+    glow(x, Color.parseColor(color));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(56));
     p.setMargins(0, dp(4), 0, dp(4));
     x.setLayoutParams(p);
@@ -26,64 +47,16 @@ public class MainActivity extends Fun {
     return super.cell(r, label, color, h >= 100 ? 112 : h, a);
   }
 
-  class Aurora extends Drawable {
-    final Paint p = new Paint(1);
-    float t;
-    Aurora(View owner) {
-      ValueAnimator a = ValueAnimator.ofFloat(0, 1);
-      a.setDuration(14000);
-      a.setRepeatCount(-1);
-      a.setInterpolator(null);
-      a.addUpdateListener(v -> { t = (float) v.getAnimatedValue(); invalidateSelf(); });
-      MainActivity.this.animate(owner, a);
-    }
-    public void draw(Canvas c) {
-      float w = getBounds().width(), h = getBounds().height(), turn = t * 6.2832f;
-      p.setShader(new LinearGradient(0, 0, 0, h, 0xff1b0645, 0xff05010f, Shader.TileMode.CLAMP));
-      c.drawRect(getBounds(), p);
-      p.setShader(null);
-      int[] colors = {0x559d4edd, 0x4400d4ff, 0x44ff2e93};
-      for (int i = 0; i < 3; i++) {
-        Path wave = new Path();
-        wave.moveTo(0, h);
-        for (int k = 0; k <= 20; k++)
-          wave.lineTo(w * k / 20, h * (.3f + .22f * i) + h * .07f * (float) Math.sin(k * .5f + turn * (i + 1) + i));
-        wave.lineTo(w, h);
-        p.setColor(colors[i]);
-        c.drawPath(wave, p);
-      }
-      for (int i = 0; i < 18; i++) {
-        float y = h - ((i * 211 % 97) / 97f + t * (1 + i % 2)) % 1f * h;
-        float x = (i * 397 % 101) / 101f * w + dp(20) * (float) Math.sin(turn * 2 + i);
-        p.setColor(0x22ffffff);
-        c.drawCircle(x, y, dp(8 + i % 4 * 4), p);
-        p.setColor(0x99ffffff);
-        c.drawCircle(x, y, dp(2), p);
-      }
-    }
-    public void setAlpha(int a) {}
-    public void setColorFilter(ColorFilter f) {}
-    public int getOpacity() { return PixelFormat.OPAQUE; }
-  }
-
-  @Override void screen(String title) {
-    super.screen(title);
-    ScrollView s = (ScrollView) box.getParent();
-    if (light() || wall() != null) return;
-    s.setBackground(holiday() ? new LayerDrawable(new Drawable[]{new Aurora(s), new Tree()}) : new Aurora(s));
-  }
-
   @Override void home() throws Exception {
     tab = "";
     super.home();
     for (int i = 0; i < box.getChildCount(); i++) {
       View v = box.getChildAt(i);
       if (!(v instanceof TextView) || v instanceof Button) continue;
-      TextView t = (TextView) v;
-      Drawable d = t.getCompoundDrawables()[1];
+      Drawable d = ((TextView) v).getCompoundDrawables()[1];
       if (d == null) continue;
       d.setBounds(0, 0, dp(118), dp(118));
-      t.setCompoundDrawables(null, d, null, null);
+      ((TextView) v).setCompoundDrawables(null, d, null, null);
     }
   }
 
@@ -98,52 +71,77 @@ public class MainActivity extends Fun {
     page.removeView(menu);
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(56), 1);
     p.setMargins(dp(3), 0, dp(3), 0);
-    ((LinearLayout) page.getChildAt(0)).addView(menu, p);
+    ((LinearLayout) page.getChildAt(0)).addView(menu, 0, p);
     String welcome = tr(cfg.optString("welcome"), "Welcome! Pick a section");
     for (int i = 0; i < page.getChildCount(); i++) {
       View v = page.getChildAt(i);
-      if (v instanceof TextView && !(v instanceof Button) && ((TextView) v).getText().toString().equals(welcome)) {
-        TextView t = (TextView) v;
-        t.setTextSize(21);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setBackground(field());
-        t.setPadding(dp(14), dp(14), dp(14), dp(14));
-      }
+      if (!(v instanceof TextView) || v instanceof Button
+          || !((TextView) v).getText().toString().equals(welcome)) continue;
+      TextView t = (TextView) v;
+      GradientDrawable g = shape(0xee14082e);
+      g.setStroke(dp(3), 0xffffd23f);
+      t.setBackground(g);
+      t.setTextColor(Color.WHITE);
+      t.setTextSize(20);
+      t.setTypeface(Typeface.DEFAULT_BOLD);
+      t.setShadowLayer(8, 0, 0, Color.BLACK);
+      t.setPadding(dp(16), dp(16), dp(16), dp(16));
     }
   }
 
+  void entry(LinearLayout list, AlertDialog d, String label, int color, Act a) {
+    TextView t = new TextView(this);
+    t.setText(label);
+    t.setTextColor(Color.WHITE);
+    t.setTextSize(18);
+    t.setGravity(17);
+    t.setTypeface(Typeface.DEFAULT_BOLD);
+    GradientDrawable g = shape((color & 0xffffff) | 0x33000000);
+    g.setStroke(dp(2), color);
+    t.setBackground(g);
+    glow(t, color);
+    t.setOnClickListener(v -> v.postDelayed(() -> {
+      d.dismiss();
+      try { a.run(); } catch (Exception e) { toast(e); }
+    }, 200));
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(58));
+    p.setMargins(0, dp(6), 0, dp(6));
+    list.addView(t, p);
+  }
+
   void menu() {
-    java.util.List<String> names = new java.util.ArrayList<>();
-    java.util.List<Act> acts = new java.util.ArrayList<>();
+    LinearLayout list = new LinearLayout(this);
+    list.setOrientation(LinearLayout.VERTICAL);
+    list.setPadding(dp(16), dp(14), dp(16), dp(14));
+    GradientDrawable bg = shape(0xf5170834);
+    bg.setStroke(dp(2), 0xffc77dff);
+    list.setBackground(bg);
+    AlertDialog d = new AlertDialog.Builder(this).setView(list).create();
+    d.getWindow().setBackgroundDrawable(new ColorDrawable(0));
     if (on("userbg")) {
-      names.add(tr("🖼 خلفيتي", "🖼 My background"));
-      acts.add(() -> pick(3));
-      names.add(tr("↩️ الخلفية الأصلية", "↩️ Default background"));
-      acts.add(() -> { new java.io.File(getFilesDir(), "user_bg.jpg").delete(); home(); });
+      entry(list, d, tr("🖼 خلفيتي", "🖼 My background"), 0xffc77dff, () -> pick(3));
+      entry(list, d, tr("↩️ الخلفية الأصلية", "↩️ Default background"), 0xff8888aa, () -> {
+        new java.io.File(getFilesDir(), "user_bg.jpg").delete();
+        home();
+      });
     }
     String help = cfg.optString("support");
-    if (!help.isEmpty()) {
-      names.add(tr("📞 تواصل مع الدعم", "📞 Support"));
-      acts.add(() -> open(help));
-    }
-    if (on("share")) {
-      names.add(tr("🔗 مشاركة التطبيق", "🔗 Share app"));
-      acts.add(() -> {
+    if (!help.isEmpty())
+      entry(list, d, tr("📞 تواصل مع الدعم", "📞 Support"), 0xff00d4ff, () -> open(help));
+    if (on("share"))
+      entry(list, d, tr("🔗 مشاركة التطبيق", "🔗 Share app"), 0xff31d26a, () -> {
         String url = cfg.optString("share_url");
         if (url.isEmpty()) url = "https://github.com/" + REPO + "/releases/latest/download/Install-Media.apk";
         startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "Install Media\n" + url), ""));
       });
-    }
-    new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), (d, w) -> {
-      try { acts.get(w).run(); } catch (Exception e) { toast(e); }
-    }).show();
+    d.show();
   }
 
   @Override void done() {
     super.done();
     status.setTextSize(28);
-    status.setBackground(shape(0x6600aa55));
+    status.setBackground(shape(0x9900aa55));
     status.setPadding(dp(12), dp(16), dp(12), dp(16));
   }
 
