@@ -24,10 +24,11 @@ jobs:
           echo "$KEY" | tr -d '\r\n ' | base64 -d > /tmp/key.jks
           J=app/src/main/java/com/media/app
           mkdir -p $J app/src/main/{python,assets,res/mipmap}
+          cp src/logos/*.png src/logos/*.jpg app/src/main/assets/ 2>/dev/null || true
           sed 's/class MainActivity/class Base/' src/Main.java > $J/Base.java
-          for p in Ui:Mid Extra:Extra Pro:Pro Rate:Rate Plus:Plus Fun:Fun; do sed "s/MainActivity/${p#*:}/g" src/${p%:*}.java > $J/${p#*:}.java; done
+          for p in Ui:Mid Extra:Extra Pro:Pro Rate:Rate Plus:Plus Fun:Fun Neat:Neat; do sed "s/MainActivity/${p#*:}/g" src/${p%:*}.java > $J/${p#*:}.java; done
           sed -i 's/(ClipboardManager)/(android.content.ClipboardManager)/' $J/Fun.java
-          cp src/Neat.java $J/MainActivity.java
+          cp src/Last.java $J/MainActivity.java
           python3 - <<'EOF'
           p = 'app/src/main/java/com/media/app/Base.java'
           s = open(p, encoding='utf-8').read().replace('read(getAssets().open(name))', 'modelBytes(name)')
