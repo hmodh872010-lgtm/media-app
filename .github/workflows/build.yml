@@ -26,9 +26,9 @@ jobs:
           mkdir -p $J app/src/main/{python,assets,res/mipmap}
           cp src/logos/*.png src/logos/*.jpg app/src/main/assets/ 2>/dev/null || true
           sed 's/class MainActivity/class Base/' src/Main.java > $J/Base.java
-          for p in Ui:Mid Extra:Extra Pro:Pro Rate:Rate Plus:Plus Fun:Fun Neat:Neat; do sed "s/MainActivity/${p#*:}/g" src/${p%:*}.java > $J/${p#*:}.java; done
+          for p in Ui:Mid Extra:Extra Pro:Pro Rate:Rate Plus:Plus Fun:Fun Neat:Neat Last:Last; do sed "s/MainActivity/${p#*:}/g" src/${p%:*}.java > $J/${p#*:}.java; done
           sed -i 's/(ClipboardManager)/(android.content.ClipboardManager)/' $J/Fun.java
-          cp src/Last.java $J/MainActivity.java
+          cp src/Bg.java $J/MainActivity.java
           python3 - <<'EOF'
           p = 'app/src/main/java/com/media/app/Base.java'
           s = open(p, encoding='utf-8').read().replace('read(getAssets().open(name))', 'modelBytes(name)')
@@ -102,8 +102,12 @@ jobs:
             <uses-permission android:name="android.permission.INTERNET"/>
             <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
             <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+            <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+            <uses-permission android:name="android.permission.WAKE_LOCK"/>
             <application android:label="Install Media" android:icon="@mipmap/ic_launcher"
                 android:largeHeap="true" android:theme="@android:style/Theme.Material.NoActionBar">
+              <service android:name=".MainActivity$Keep" android:foregroundServiceType="dataSync" android:exported="false"/>
               <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
                   android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter>
