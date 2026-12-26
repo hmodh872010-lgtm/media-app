@@ -29,7 +29,28 @@ jobs:
           for p in Ui:Mid Extra:Extra Pro:Pro Rate:Rate Plus:Plus Fun:Fun Neat:Neat Last:Last; do sed "s/MainActivity/${p#*:}/g" src/${p%:*}.java > $J/${p#*:}.java; done
           sed -i 's/(ClipboardManager)/(android.content.ClipboardManager)/' $J/Fun.java
           cp src/Bg.java $J/MainActivity.java
-          python3 - <<'EOF'
+          python3 - <<'PY'
+          p = 'app/src/main/java/com/media/app/Pro.java'
+          s = open(p, encoding='utf-8').read()
+          def swap(old, new):
+              global s
+              assert old in s, old
+              s = s.replace(old, new)
+          swap('"def get(url, folder, q, cb):",', '"CLIENT = [None]", "def get0(url, folder, q, cb):",')
+          line = '"        with yt_dlp.YoutubeDL(o) as y:",'
+          swap(line, r'''"        if CLIENT[0]: o['extractor_args'] = {'youtube': {'player_client': [CLIENT[0]]}}",''' + line)
+          swap(r'''return run('b[ext=mp4][format_id!=download]/b[format_id!=download]')");''',
+               r'''return run('b[ext=mp4][format_id!=download]/b[format_id!=download]/b')",
+          "def get(url, folder, q, cb):",
+          "    last = None",
+          "    for c in ([None, 'android', 'android_vr', 'ios', 'web_safari', 'tv', 'mweb'] if 'youtu' in url else [None]):",
+          "        CLIENT[0] = c",
+          "        try: return get0(url, folder, q, cb)",
+          "        except Exception as e:",
+          "            last = e",
+          "            if 'stopped' in str(e): break",
+          "    raise last");''')
+          open(p, 'w', encoding='utf-8').write(s)
           p = 'app/src/main/java/com/media/app/Base.java'
           s = open(p, encoding='utf-8').read().replace('read(getAssets().open(name))', 'modelBytes(name)')
           java = '''
@@ -47,7 +68,7 @@ jobs:
             }
           '''
           open(p, 'w', encoding='utf-8').write(s.rstrip()[:-1] + java + '}\n')
-          EOF
+          PY
           curl -fL -o app/src/main/assets/hd.onnx https://huggingface.co/momoapps/optimix-models/resolve/main/realesr-general-x4v3.onnx
           pip install pillow
           python -c "
@@ -94,7 +115,7 @@ jobs:
               }
             }
           }
-          chaquopy { defaultConfig { version '3.12'; pip { install 'yt-dlp'; install 'certifi' } } }
+          chaquopy { defaultConfig { version '3.12'; pip { install 'yt-dlp[default]'; install 'certifi' } } }
           dependencies { implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0' }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
