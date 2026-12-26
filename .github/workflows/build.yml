@@ -25,8 +25,8 @@ jobs:
           J=app/src/main/java/com/media/app
           mkdir -p $J app/src/main/{python,assets,res/mipmap}
           sed 's/class MainActivity/class Base/' src/Main.java > $J/Base.java
-          for p in Ui:Mid Extra:Extra Pro:Pro Rate:Rate; do sed "s/MainActivity/${p#*:}/g" src/${p%:*}.java > $J/${p#*:}.java; done
-          cp src/Plus.java $J/MainActivity.java
+          for p in Ui:Mid Extra:Extra Pro:Pro Rate:Rate Plus:Plus Fun:Fun; do sed "s/MainActivity/${p#*:}/g" src/${p%:*}.java > $J/${p#*:}.java; done
+          cp src/Neat.java $J/MainActivity.java
           python3 - <<'EOF'
           p = 'app/src/main/java/com/media/app/Base.java'
           s = open(p, encoding='utf-8').read().replace('read(getAssets().open(name))', 'modelBytes(name)')
