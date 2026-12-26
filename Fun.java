@@ -80,6 +80,15 @@ public class MainActivity extends Plus {
     runOnUiThread(() -> { if (controls != null) controls.setVisibility(visible ? View.VISIBLE : View.GONE); });
   }
 
+  void confirmCancel() {
+    new android.app.AlertDialog.Builder(this)
+        .setTitle(tr("إلغاء التحميل؟", "Cancel download?"))
+        .setMessage(tr("رح ينمسح اللي نزل لحد هلأ.", "The downloaded part will be deleted."))
+        .setPositiveButton(tr("نعم، إلغاء", "Yes, cancel"), (d, w) -> stop = 2)
+        .setNegativeButton(tr("لا، كمّل", "No, continue"), null)
+        .show();
+  }
+
   void resume() throws Exception {
     JSONArray a = cfg.getJSONArray("sections");
     for (int i = 0; i < a.length(); i++) {
@@ -113,7 +122,7 @@ public class MainActivity extends Plus {
     EditText input = link;
     controls = new LinearLayout(this);
     cell(controls, tr("⏸ وقّف", "⏸ Pause"), "#ffb300", 60, () -> stop = 1);
-    cell(controls, tr("✖ إلغاء", "✖ Cancel"), "#d14e4e", 60, () -> stop = 2);
+    cell(controls, tr("✖ إلغاء", "✖ Cancel"), "#d14e4e", 60, this::confirmCancel);
     controls.setVisibility(View.GONE);
     box.addView(controls, box.indexOfChild(status) + 1);
     Button copy = button(tr("📝 الوصف والهاشتاغات", "📝 Caption and hashtags"), "#ff2e93",
