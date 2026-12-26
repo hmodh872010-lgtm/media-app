@@ -10,18 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: src
+        with: {path: src}
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+        with: {distribution: temurin, java-version: '17'}
       - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+        with: {python-version: '3.12'}
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+        with: {gradle-version: '8.9'}
       - env:
           KEY: ${{ secrets.KEYSTORE }}
         run: |
@@ -30,35 +25,26 @@ jobs:
           J=app/src/main/java/com/media/app
           mkdir -p $J app/src/main/{python,assets,res/mipmap}
           sed 's/class MainActivity/class Base/' src/Main.java > $J/Base.java
-          sed 's/MainActivity/Mid/g' src/Ui.java > $J/Mid.java
-          sed 's/MainActivity/Extra/g' src/Extra.java > $J/Extra.java
-          sed 's/MainActivity/Pro/g' src/Pro.java > $J/Pro.java
-          cp src/Rate.java $J/MainActivity.java
+          for p in Ui:Mid Extra:Extra Pro:Pro Rate:Rate; do sed "s/MainActivity/${p#*:}/g" src/${p%:*}.java > $J/${p#*:}.java; done
+          cp src/Plus.java $J/MainActivity.java
           python3 - <<'EOF'
           p = 'app/src/main/java/com/media/app/Base.java'
-          s = open(p, encoding='utf-8').read()
-          old = 'read(getAssets().open(name))'
-          assert old in s
-          s = s.replace(old, 'modelBytes(name)')
+          s = open(p, encoding='utf-8').read().replace('read(getAssets().open(name))', 'modelBytes(name)')
           java = '''
             byte[] modelBytes(String name) throws Exception {
               if (!name.equals("cut.onnx")) return read(getAssets().open(name));
               File f = new File(getFilesDir(), name);
               if (!f.exists()) {
-                runOnUiThread(() -> status.setText("أول مرة: عم نزّل أداة إزالة الخلفية..."));
                 File part = new File(f.getPath() + ".part");
-                try (InputStream in = new URL("https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx").openStream();
-                     OutputStream out = new FileOutputStream(part)) {
-                  byte[] buf = new byte[65536];
-                  for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                try (InputStream in = new URL("https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx").openStream()) {
+                  java.nio.file.Files.copy(in, part.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
                 part.renameTo(f);
               }
               return read(new FileInputStream(f));
             }
           '''
-          s = s.rstrip()[:-1] + java + '}\n'
-          open(p, 'w', encoding='utf-8').write(s)
+          open(p, 'w', encoding='utf-8').write(s.rstrip()[:-1] + java + '}\n')
           EOF
           curl -fL -o app/src/main/assets/hd.onnx https://huggingface.co/momoapps/optimix-models/resolve/main/realesr-general-x4v3.onnx
           pip install pillow
@@ -113,6 +99,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
             <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
             <application android:label="Install Media" android:icon="@mipmap/ic_launcher"
                 android:largeHeap="true" android:theme="@android:style/Theme.Material.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
@@ -130,8 +117,7 @@ jobs:
             </application>
           </manifest>
           EOF
-      - run: gradle assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk Install-Media.apk
+      - run: gradle assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk Install-Media.apk
       - run: gh release create v${{ github.run_number }} Install-Media.apk -R ${{ github.repository }} -n apk
         env:
           GH_TOKEN: ${{ github.token }}
