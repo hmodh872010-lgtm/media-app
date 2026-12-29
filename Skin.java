@@ -2,9 +2,12 @@ package com.media.app;
 import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
@@ -13,24 +16,54 @@ import java.io.*;
 
 public class Skin extends Last {
   static final String PURPLE = "#8a2be2";
+  static final String[] ACCENTS = {"", "#ff6ec7", "#4da3ff", "#31d26a", "#ff5252"};
   Bitmap neon;
+  String drawn = "";
+  final java.util.List<View> hidden = new java.util.ArrayList<>();
+  TextView notice;
 
   static synchronized Python py(Context c) {
     if (!Python.isStarted()) Python.start(new AndroidPlatform(c));
     return Python.getInstance();
   }
 
-  LayerDrawable look() {
+  @Override protected void onCreate(Bundle b) {
+    Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+    Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+      getPreferences(0).edit().putString("crash", android.util.Log.getStackTraceString(e)).commit();
+      if (old != null) old.uncaughtException(t, e);
+    });
+    super.onCreate(b);
+    String crash = pref("crash", "");
+    if (crash.isEmpty()) return;
+    getPreferences(0).edit().remove("crash").apply();
+    new AlertDialog.Builder(this).setTitle("التطبيق سكّر آخر مرة")
+        .setMessage(crash.substring(0, Math.min(1500, crash.length())))
+        .setPositiveButton("نسخ", (d, w) -> ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+            .setPrimaryClip(android.content.ClipData.newPlainText("crash", crash)))
+        .setNegativeButton("إغلاق", null).show();
+  }
+
+  @Override boolean holiday() {
+    return (cfg == null || on("xmas"))
+        && System.currentTimeMillis() < new java.util.GregorianCalendar(2027, 0, 1).getTimeInMillis();
+  }
+
+  LayerDrawable face(int top, int bottom, int line) {
     GradientDrawable out = shape(0x558a2be2), in = shape(0);
-    in.setColors(light() ? new int[]{0xf2f6efff, 0xf2e2d2ff} : new int[]{0xe61a0b3d, 0xe6080316});
-    in.setStroke(dp(2), 0xff9d4dff);
+    in.setColors(new int[]{top, bottom});
+    in.setStroke(dp(2), line);
     LayerDrawable l = new LayerDrawable(new Drawable[]{out, in});
     l.setLayerInset(1, dp(3), dp(3), dp(3), dp(3));
     return l;
   }
+  LayerDrawable look() {
+    return light() ? face(0xf2f6efff, 0xf2e2d2ff, 0xff9d4dff) : face(0xe61a0b3d, 0xe6080316, 0xff9d4dff);
+  }
 
   class Neon extends Drawable {
     final Paint p = new Paint(3);
+    final float[] mesh = new float[9 * 15 * 2];
     float t;
     Neon(View owner) {
       ValueAnimator a = ValueAnimator.ofFloat(0, 6.2832f);
@@ -45,8 +78,16 @@ public class Skin extends Last {
       c.drawColor(0xff05010f);
       if (neon == null) return;
       float k = Math.max(w / neon.getWidth(), h / neon.getHeight());
-      float x = (w - neon.getWidth() * k) / 2, y = (h - neon.getHeight() * k) / 2;
-      c.drawBitmap(neon, null, new RectF(x, y, x + neon.getWidth() * k, y + neon.getHeight() * k), p);
+      float bw = neon.getWidth() * k, bh = neon.getHeight() * k;
+      float x = (w - bw) / 2, y = (h - bh) / 2;
+      int n = 0;
+      for (int j = 0; j <= 14; j++)
+        for (int i = 0; i <= 8; i++) {
+          float side = Math.max(0, Math.abs(i / 8f - .5f) * 2 - .25f);
+          mesh[n++] = x + bw * i / 8 + side * 28 * k * (float) Math.sin(t + j * .8f);
+          mesh[n++] = y + bh * j / 14 + side * 18 * k * (float) Math.cos(t + i + j * .5f);
+        }
+      c.drawBitmapMesh(neon, 8, 14, mesh, 0, null, 0, p);
       c.save();
       c.translate(x + 470 * k, y + (715 + 18 * (float) Math.sin(t)) * k);
       float turn = (float) Math.cos(t);
@@ -57,8 +98,6 @@ public class Skin extends Last {
       for (int i = 2; i < q.length; i += 2) a.lineTo(q[i] * k, q[i + 1] * k);
       a.close();
       Paint s = new Paint(1);
-      s.setColor(0x88240055);
-      c.drawPath(a, s);
       s.setStyle(Paint.Style.STROKE);
       s.setStrokeJoin(Paint.Join.ROUND);
       int[] colors = {0x338a2be2, 0x779d4dff, 0xffe6c7ff};
@@ -77,10 +116,11 @@ public class Skin extends Last {
   }
 
   void backdrop() {
+    getWindow().setStatusBarColor(0xff0a0118);
+    if (holiday()) return;
     if (neon == null) neon = load("neon_bg.jpg");
     ScrollView s = (ScrollView) box.getParent();
     if (wall() == null) s.setBackground(new Neon(s));
-    getWindow().setStatusBarColor(0xff0a0118);
   }
   @Override Bitmap wall() {
     if (!new File(getFilesDir(), "user_bg.jpg").exists() && cfg.optString("bg").equals("bg_1798293392917.jpg")) return null;
@@ -113,44 +153,55 @@ public class Skin extends Last {
     LinearLayout r = new LinearLayout(this);
     r.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
     r.setGravity(16);
-    r.setPadding(dp(12), dp(10), dp(10), dp(10));
+    r.setPadding(dp(12), dp(8), dp(10), dp(8));
     r.setBackground(look());
-    int size = dp(big ? 64 : 42);
-    ImageView pic = new ImageView(this);
-    r.addView(pic, new LinearLayout.LayoutParams(size, size));
+    int size = dp(big ? 46 : 42);
     if (file == null) {
       TextView dots = label("•••", 18);
       dots.setTextColor(Color.WHITE);
       dots.setBackground(shape(0xff6a1fd0));
-      r.removeView(pic);
       r.addView(dots, new LinearLayout.LayoutParams(size, size));
-    } else new Thread(() -> {
-      Bitmap b = load(file);
-      if (b != null) runOnUiThread(() -> pic.setImageDrawable(round(b, size)));
-    }).start();
+    } else {
+      ImageView pic = new ImageView(this);
+      r.addView(pic, new LinearLayout.LayoutParams(size, size));
+      new Thread(() -> {
+        Bitmap b = load(file);
+        if (b != null) runOnUiThread(() -> pic.setImageDrawable(round(b, size)));
+      }).start();
+    }
     LinearLayout mid = new LinearLayout(this);
     mid.setOrientation(LinearLayout.VERTICAL);
-    TextView first = label(title, big ? 20 : 15);
+    TextView first = label(title, big ? 16 : 15);
     first.setTypeface(Typeface.DEFAULT_BOLD);
     mid.addView(first);
     if (sub != null) mid.addView(label(sub, 11));
     r.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
-    TextView go = label(big ? "⬇" : "›", big ? 26 : 18);
+    TextView go = label(big ? "⬇" : "›", 18);
     go.setTextColor(Color.WHITE);
     go.setBackground(shape(0xff7b2ff7));
-    int g = dp(big ? 56 : 24);
+    int g = dp(big ? 38 : 24);
     r.addView(go, new LinearLayout.LayoutParams(g, g));
-    r.setOnClickListener(v -> {
-      v.animate().scaleX(.93f).scaleY(.93f).setDuration(90).withEndAction(() -> {
-        v.animate().scaleX(1).scaleY(1).setDuration(90).start();
-        try { a.run(); } catch (Exception e) { toast(e); }
-      }).start();
-    });
+    r.setOnClickListener(v -> v.animate().scaleX(.93f).scaleY(.93f).setDuration(90).withEndAction(() -> {
+      v.animate().scaleX(1).scaleY(1).setDuration(90).start();
+      try { a.run(); } catch (Exception e) { toast(e); }
+    }).start());
     return r;
+  }
+  void accent(View v, String key) {
+    String c = cfg.optString(key + "_accent");
+    if (c.isEmpty()) return;
+    v.setBackground(face(light() ? 0xf2f6efff : 0xe61a0b3d, light() ? 0xf2e2d2ff : 0xe6080316, Color.parseColor(c)));
+  }
+
+  String signature() {
+    return cfg.toString() + apkUrl + light() + tr("a", "e") + holiday()
+        + new File(getFilesDir(), "user_bg.jpg").lastModified();
   }
 
   @Override void home() throws Exception {
+    if (atHome && drawn.equals(signature())) return;
     super.home();
+    drawn = signature();
     if (cfg.getBoolean("maint")) return;
     int at = -1;
     for (int i = box.getChildCount() - 1; i >= 0; i--) {
@@ -162,26 +213,25 @@ public class Skin extends Last {
       }
     }
     if (at < 0) at = box.getChildCount();
-    if (on("chrome")) {
-      String t = cfg.optString("chrome_title");
-      LinearLayout c = card("chrome.png", t.isEmpty() ? tr("تحميل من\nGoogle Chrome", "Download from\nGoogle Chrome") : t,
-          null, true, () -> web(""));
-      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(100));
-      p.setMargins(0, dp(6), 0, dp(4));
-      box.addView(c, at++, p);
-    }
     JSONArray a = cfg.getJSONArray("sections");
     java.util.List<View> cards = new java.util.ArrayList<>();
-    boolean photos = false;
+    boolean editing = false;
     for (int i = 0; i < a.length(); i++) {
       JSONObject o = a.getJSONObject(i);
       if (o.getBoolean("off")) continue;
       String id = o.getString("id");
-      if (id.equals("cut") || id.equals("hd")) { photos = true; continue; }
+      if (id.equals("cut") || id.equals("hd")) { editing = true; continue; }
       String img = o.optString("img");
       cards.add(card(img.isEmpty() ? id + ".png" : img, name(id), tr("تحميل الفيديوهات", "Video download"), false, () -> page(o)));
     }
-    if (photos) cards.add(card(null, tr("تعديل الصور", "Photo Edit"), tr("جودة وخلفية", "HD and BG"), false, this::photos));
+    if (editing && on("photos")) {
+      String t = cfg.optString("photos_title"), img = cfg.optString("photos_img");
+      LinearLayout c = card(img.isEmpty() ? null : img, t.isEmpty() ? tr("تعديل الصور", "Photo Edit") : t,
+          tr("جودة وخلفية", "HD and BG"), false, this::photos);
+      accent(c, "photos");
+      cards.add(Math.max(0, Math.min(cards.size(), cfg.optInt("photos_pos", 99))), c);
+    }
+    int first = at;
     LinearLayout r = null;
     for (View c : cards) {
       if (r == null || r.getChildCount() == 2) {
@@ -193,17 +243,28 @@ public class Skin extends Last {
       p.setMargins(dp(3), dp(3), dp(3), dp(3));
       r.addView(c, p);
     }
+    if (on("chrome")) {
+      String t = cfg.optString("chrome_title"), img = cfg.optString("chrome_img");
+      LinearLayout c = card(img.isEmpty() ? "chrome.png" : img,
+          t.isEmpty() ? tr("تحميل من Google Chrome", "Download from Chrome") : t, null, true, () -> web(""));
+      accent(c, "chrome");
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(72));
+      p.setMargins(dp(12), dp(16), dp(12), dp(4));
+      box.addView(c, first + Math.max(0, Math.min(at - first, cfg.optInt("chrome_pos", 0))), p);
+    }
   }
 
   void photos() throws Exception {
-    screen(tr("تعديل الصور", "Photo editing"));
+    String t = cfg.optString("photos_title"), desc = cfg.optString("photos_desc");
+    screen(t.isEmpty() ? tr("تعديل الصور", "Photo editing") : t);
+    if (!desc.isEmpty()) describe(desc, 1);
     JSONArray a = cfg.getJSONArray("sections");
     for (int i = 0; i < a.length(); i++) {
       JSONObject o = a.getJSONObject(i);
       String id = o.getString("id");
       if (o.getBoolean("off") || !(id.equals("cut") || id.equals("hd"))) continue;
       String img = o.optString("img");
-      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(100));
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(90));
       p.setMargins(0, dp(8), 0, 0);
       box.addView(card(img.isEmpty() ? id + ".png" : img, name(id), null, false, () -> page(o)), p);
     }
@@ -212,11 +273,69 @@ public class Skin extends Last {
 
   @Override void arrange(LinearLayout page) {
     super.arrange(page);
+    String welcome = tr(cfg.optString("welcome"), "Welcome! Pick a section");
     for (int i = 0; i < page.getChildCount(); i++) {
       View v = page.getChildAt(i);
-      if (v instanceof TextView && !(v instanceof Button) && v.getBackground() != null) v.setBackground(field());
+      if (!(v instanceof TextView) || v instanceof Button) continue;
+      TextView t = (TextView) v;
+      if (t.getText().toString().equals(welcome)) {
+        t.setBackground(null);
+        t.setTextSize(14);
+        t.setTextColor(light() ? 0xff1d0b3a : Color.WHITE);
+        t.setShadowLayer(6, 0, 0, light() ? Color.WHITE : Color.BLACK);
+        t.setPadding(dp(8), dp(4), dp(8), dp(4));
+      } else if (t.getBackground() != null) t.setBackground(field());
+    }
+    if (atHome && page.getChildAt(0) instanceof LinearLayout) {
+      LinearLayout top = (LinearLayout) page.getChildAt(0);
+      for (int i = 0; i < top.getChildCount(); i++) {
+        View b = top.getChildAt(i);
+        b.setBackground(face(0xffd66ee8, 0xff7b8cff, 0xffffc2f0));
+        ((TextView) b).setTextColor(Color.WHITE);
+      }
     }
   }
+
+  void paintButtons(ViewGroup group, boolean pin) {
+    for (int i = 0; i < group.getChildCount(); i++) {
+      View v = group.getChildAt(i);
+      if (v instanceof Button) {
+        v.setBackground(pin ? face(0xffffb36b, 0xffff7ab8, 0xffff8f5e) : face(0xffffd6ee, 0xffe0ccff, 0xffe39be8));
+        ((Button) v).setTextColor(0xff3b0a45);
+      } else if (v instanceof ViewGroup) paintButtons((ViewGroup) v, pin);
+    }
+  }
+  @Override void page(JSONObject o) throws Exception {
+    super.page(o);
+    paintButtons(box, o.getString("id").equals("pin"));
+  }
+
+  void busy() {
+    free();
+    for (int i = 0; i < box.getChildCount(); i++) {
+      View v = box.getChildAt(i);
+      if ((v instanceof Button || v instanceof LinearLayout) && v.getVisibility() == View.VISIBLE) {
+        v.setVisibility(View.GONE);
+        hidden.add(v);
+      }
+    }
+    notice = label(tr("⏳ جار التنزيل، استنى لحتى يخلص ولا تسكّر التطبيق", "⏳ Downloading, please keep the app open"), 16);
+    notice.setBackground(field());
+    notice.setPadding(dp(14), dp(14), dp(14), dp(14));
+    box.addView(notice, Math.max(0, box.indexOfChild(status)));
+  }
+  void free() {
+    for (View v : hidden) v.setVisibility(View.VISIBLE);
+    hidden.clear();
+    if (notice != null && notice.getParent() != null) ((ViewGroup) notice.getParent()).removeView(notice);
+    notice = null;
+  }
+  @Override void fetch(String url) throws Exception {
+    runOnUiThread(this::busy);
+    try { super.fetch(url); }
+    finally { runOnUiThread(this::free); }
+  }
+
   @Override void entry(LinearLayout list, AlertDialog d, String label, int color, Act a) {
     super.entry(list, d, label, 0xff9d4dff, a);
   }
@@ -232,9 +351,70 @@ public class Skin extends Last {
     v.setBackground(field());
     box.post(() -> box.post(() -> ((TextView) v).setTextColor(light() ? 0xff1d0b3a : Color.WHITE)));
   }
+
+  void beforeBack() {
+    View added = box.getChildAt(box.getChildCount() - 1);
+    box.removeView(added);
+    box.addView(added, box.getChildCount() - 1);
+  }
+  void shift(String key, int step, int max) throws Exception {
+    int now = Math.min(max, cfg.optInt(key + "_pos", key.equals("chrome") ? 0 : max));
+    cfg.put(key + "_pos", Math.max(0, Math.min(max, now + step)));
+    push();
+  }
+  void editor(String key, String title, int max) throws Exception {
+    screen(title);
+    feature("إظهار القسم", key);
+    item("✏️ تغيير الاسم", PURPLE, () -> change("الاسم", cfg, key + "_title"));
+    item("📄 تغيير الوصف", PURPLE, () -> change("الوصف", cfg, key + "_desc"));
+    item("🖼 تغيير الصورة", PURPLE, () -> { target = key + "_img"; pick(2); });
+    item("↩️ الصورة الأصلية", PURPLE, () -> { cfg.put(key + "_img", ""); push(); });
+    item("🎨 تغيير اللون", PURPLE, () -> {
+      int i = java.util.Arrays.asList(ACCENTS).indexOf(cfg.optString(key + "_accent"));
+      cfg.put(key + "_accent", ACCENTS[(i + 1) % ACCENTS.length]);
+      push();
+    });
+    item("⬆️ قدّمه", PURPLE, () -> shift(key, -1, max));
+    item("⬇️ أخّره", PURPLE, () -> shift(key, 1, max));
+    item("⬅️ رجوع", PURPLE, () -> go("sections"));
+  }
   @Override void admin() throws Exception {
-    super.admin();
-    backdrop();
+    if (tab.equals("chrome")) editor("chrome", "🌍 Google Chrome", 3);
+    else if (tab.equals("photos")) editor("photos", "🖼 تعديل الصور", 5);
+    else {
+      super.admin();
+      if (tab.equals("sections")) {
+        item((on("photos") ? "🟢 " : "🔴 ") + "تعديل الصور", PURPLE, () -> go("photos"));
+        beforeBack();
+      } else if (tab.equals("features")) {
+        feature("🎄 زينة الكريسماس (لحد 1/1/2027)", "xmas");
+        beforeBack();
+      }
+      backdrop();
+    }
     ((ScrollView) box.getParent()).setForeground(null);
+  }
+
+  @Override protected void onActivityResult(int req, int res, Intent data) {
+    if (req != 2 || target == null || !target.endsWith("_img")) { super.onActivityResult(req, res, data); return; }
+    if (res != RESULT_OK || data == null) return;
+    String key = target;
+    status.setText("عم ارفع الصورة...");
+    work(() -> {
+      byte[] raw = read(getContentResolver().openInputStream(data.getData()));
+      Bitmap b = BitmapFactory.decodeByteArray(raw, 0, raw.length);
+      int side = Math.min(b.getWidth(), b.getHeight());
+      b = Bitmap.createBitmap(b, (b.getWidth() - side) / 2, (b.getHeight() - side) / 2, side, side);
+      b = Bitmap.createScaledBitmap(b, 256, 256, true);
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      b.compress(Bitmap.CompressFormat.PNG, 100, out);
+      String file = key + "_" + System.currentTimeMillis() + ".png";
+      JSONObject body = new JSONObject().put("message", "image")
+          .put("content", android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP));
+      http("PUT", API + "/contents/logos/" + file, body.toString());
+      runOnUiThread(() -> {
+        try { cfg.put(key, file); push(); } catch (Exception e) { toast(e); }
+      });
+    });
   }
 }
