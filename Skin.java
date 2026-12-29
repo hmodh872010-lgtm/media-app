@@ -146,7 +146,13 @@ public class Skin extends Last {
   }
   @Override Button button(String label, String color, Act a) {
     Button x = super.button(label, PURPLE, a);
-    x.setBackground(look());
+    if (label.startsWith("📥")) {
+      x.setBackground(face(0xff00c6a7, 0xff0077d9, 0xff8ffff0));
+      x.setTextColor(Color.WHITE);
+    } else if (label.startsWith("⭐")) {
+      x.setBackground(face(0xffffd54a, 0xffff9f1c, 0xfffff0a0));
+      x.setTextColor(0xff3a2200);
+    } else x.setBackground(look());
     return x;
   }
   @Override GradientDrawable field() {
