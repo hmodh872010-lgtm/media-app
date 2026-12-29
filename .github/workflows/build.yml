@@ -28,7 +28,8 @@ jobs:
           sed 's/class MainActivity/class Base/' src/Main.java > $J/Base.java
           for p in Ui:Mid Extra:Extra Pro:Pro Rate:Rate Plus:Plus Fun:Fun Neat:Neat Last:Last; do sed "s/MainActivity/${p#*:}/g" src/${p%:*}.java > $J/${p#*:}.java; done
           sed -i 's/(ClipboardManager)/(android.content.ClipboardManager)/' $J/Fun.java
-          cp src/Bg.java $J/MainActivity.java
+          cp src/Skin.java $J/Skin.java
+          sed 's/extends Last/extends Skin/' src/Bg.java > $J/MainActivity.java
           python3 - <<'PY'
           p = 'app/src/main/java/com/media/app/Pro.java'
           s = open(p, encoding='utf-8').read()
@@ -69,12 +70,14 @@ jobs:
           '''
           open(p, 'w', encoding='utf-8').write(s.rstrip()[:-1] + java + '}\n')
           PY
+          sed -i 's/if (!Python.isStarted()) Python.start(new AndroidPlatform(this));/new Thread(() -> Skin.py(getApplicationContext())).start();/' $J/Base.java
+          for f in Base Mid Pro Fun; do sed -i 's/Python\.getInstance()/Skin.py(getApplicationContext())/g' $J/$f.java; done
           curl -fL -o app/src/main/assets/hd.onnx https://huggingface.co/momoapps/optimix-models/resolve/main/realesr-general-x4v3.onnx
           pip install pillow
           python -c "
           import glob
           from PIL import Image
-          f=[p for p in glob.glob('src/*') if p.lower().endswith(('.png','.jpg','.jpeg'))]
+          f=glob.glob('src/icon.jpg') or [p for p in glob.glob('src/*') if p.lower().endswith(('.png','.jpg','.jpeg'))]
           Image.open(f[0]).convert('RGBA').resize((512,512)).save('app/src/main/res/mipmap/ic_launcher.png')
           "
           echo 'android.useAndroidX=true' > gradle.properties
