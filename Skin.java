@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
+import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
 import org.json.*;
@@ -17,6 +18,19 @@ import java.io.*;
 public class Skin extends Last {
   static final String PURPLE = "#8a2be2";
   static final String[] ACCENTS = {"", "#ff6ec7", "#4da3ff", "#31d26a", "#ff5252"};
+  static final String PIC = String.join("\n",
+    "import yt_dlp, urllib.request as u",
+    "def pic(url, folder):",
+    "    with yt_dlp.YoutubeDL({'ignore_no_formats_error': True, 'noplaylist': True}) as y:",
+    "        info = y.extract_info(url, download=False)",
+    "    if info.get('formats') or info.get('url'): return ''",
+    "    pics = [t for t in info.get('thumbnails') or [] if 'pinimg.com' in t.get('url', '')]",
+    "    if not pics: return ''",
+    "    src = max(pics, key=lambda t: (t.get('width') or 0) * (t.get('height') or 0))['url']",
+    "    path = folder + '/pinpic.' + src.split('.')[-1]",
+    "    data = u.urlopen(u.Request(src, headers={'User-Agent': 'Mozilla/5.0'}), timeout=30).read()",
+    "    open(path, 'wb').write(data)",
+    "    return path");
   Bitmap neon;
   String drawn = "";
   final java.util.List<View> hidden = new java.util.ArrayList<>();
@@ -272,6 +286,7 @@ public class Skin extends Last {
   }
 
   @Override void arrange(LinearLayout page) {
+    if (page != box) return;
     super.arrange(page);
     String welcome = tr(cfg.optString("welcome"), "Welcome! Pick a section");
     for (int i = 0; i < page.getChildCount(); i++) {
@@ -330,10 +345,29 @@ public class Skin extends Last {
     if (notice != null && notice.getParent() != null) ((ViewGroup) notice.getParent()).removeView(notice);
     notice = null;
   }
+  String pinImage(String url) {
+    if (!url.contains("pin.it") && !url.contains("pinterest.")) return "";
+    try {
+      Python python = py(getApplicationContext());
+      PyObject ns = python.getBuiltins().callAttr("dict");
+      python.getBuiltins().callAttr("exec", PIC, ns);
+      return ns.callAttr("get", "pic").call(url, getCacheDir().getPath()).toString();
+    } catch (Exception e) {
+      return "";
+    }
+  }
   @Override void fetch(String url) throws Exception {
     runOnUiThread(this::busy);
-    try { super.fetch(url); }
-    finally { runOnUiThread(this::free); }
+    try {
+      String path = pinImage(url);
+      if (path.isEmpty()) super.fetch(url);
+      else {
+        File f = new File(path);
+        save(read(new FileInputStream(f)),
+            "InstallMedia_" + System.currentTimeMillis() + path.substring(path.lastIndexOf('.')));
+        f.delete();
+      }
+    } finally { runOnUiThread(this::free); }
   }
 
   @Override void entry(LinearLayout list, AlertDialog d, String label, int color, Act a) {
