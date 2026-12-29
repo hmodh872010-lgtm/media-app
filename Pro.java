@@ -45,7 +45,7 @@ public class MainActivity extends Extra {
     "            return y.prepare_filename(y.extract_info(url, download=True))",
     "    if 'pin.it' in url or 'pinterest.' in url:",
     "        try: return run('b[protocol^=http][ext=mp4]/b[ext=mp4]/b')",
-    "        except Exception: return image(url, folder)",
+    "        except Exception as e: raise Exception('PIN ' + str(e))",
     "    if q == 'audio': return run('ba[ext=m4a]/ba')",
     "    try:",
     "        return run('bv[vcodec^=avc][ext=mp4][format_id!=download]') + '\\n' + run('ba[ext=m4a]')",
