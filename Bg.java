@@ -166,7 +166,7 @@ class More extends Panel {
     if (m.contains("429"))
       return tr("❌ الموقع مشغول بطلبات كتيرة\nاستنى كم دقيقة، أو طفّي الـ VPN", "❌ Too many requests\nWait a few minutes or turn off your VPN");
     if (m.contains("private") || m.contains("login") || m.contains("cookies"))
-      return tr("❌ المنشور خاص\nالتطبيق بينزّل المنشورات العامة بس", "❌ Private post\nOnly public posts can be downloaded");
+      return tr("❌ المنشور خاص أو الموقع طالب تسجيل دخول", "❌ Private post or login required");
     if (m.contains("403"))
       return tr("❌ الموقع رفض الطلب\nطفّي الـ VPN وحاول من جديد", "❌ The site refused\nTurn off your VPN and retry");
     if (m.contains("404") || m.contains("unsupported") || m.contains("valid url"))
@@ -205,17 +205,6 @@ class More extends Panel {
       t.setTextColor(light() ? 0xff4b1299 : 0xffffe3fb);
       t.setShadowLayer(14, 0, 0, light() ? Color.WHITE : 0xffd63cff);
     }
-  }
-
-  @Override void page(JSONObject o) throws Exception {
-    super.page(o);
-    String id = o.getString("id");
-    if (flag("maint_sec", id, false)) return;
-    if (!(id.equals("ig") || id.equals("yt") || id.equals("pin") || id.equals("tt"))) return;
-    TextView t = alert(warning());
-    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, dp(6), 0, dp(6));
-    box.addView(t, 1, p);
   }
 
   float[] blur(float[] in, int w, int h, int r) {
@@ -482,7 +471,6 @@ class Panel extends Skin {
   String warning() {
     return tr("⚠️ ضروري تشوفوه\nطفّي الـ VPN قبل ما تنزّل", "⚠️ Important\nTurn off your VPN before downloading");
   }
-
   TextView alert(String message) {
     TextView t = label(message, 17);
     t.setTextColor(Color.WHITE);
@@ -490,4 +478,84 @@ class Panel extends Skin {
     GradientDrawable g = shape(0xffd32f2f);
     g.setStroke(dp(2), 0xffffcdd2);
     t.setBackground(g);
-    t.setPadding(dp(14), dp
+    t.setPadding(dp(14), dp(12), dp(14), dp(12));
+    return t;
+  }
+  String downMessage() {
+    String custom = cfg.optString("sec_msg");
+    return custom.isEmpty()
+        ? tr("🛠 هالقسم بالصيانة حالياً\nارجع بعد شوي", "🛠 This section is under maintenance\nPlease come back later")
+        : translate(custom);
+  }
+  void closed(String title) {
+    screen(title);
+    View head = box.getChildAt(0), state = status;
+    TextView note = alert(downMessage());
+    box.addView(note)
+      ;
+    Button back = button(tr("رجوع", "Back"), "#8a2be2", this::home);
+    LinearLayout page = box;
+    page.post(() -> {
+      for (int i = page.getChildCount() - 1; i >= 0; i--) {
+        View v = page.getChildAt(i);
+        if (v != head && v != state && v != note && v != back) page.removeViewAt(i);
+      }
+    });
+  }
+
+  @Override void page(JSONObject o) throws Exception {
+    String id = o.getString("id");
+    if (flag("maint_sec", id, false)) {
+      closed(name(id));
+      return;
+    }
+    super.page(o);
+    if (flag("vpn_sec", id, vpnDefault(id))) box.addView(alert(warning()), 1);
+  }
+  @Override void web(String start) throws Exception {
+    if (flag("maint_sec", "chrome", false)) closed("Google Chrome");
+    else super.web(start);
+  }
+  @Override void photos() throws Exception {
+    if (flag("maint_sec", "photos", false)) closed(tr("تعديل الصور", "Photo editing"));
+    else super.photos();
+  }
+
+  void explain(String text) {
+    TextView t = label(text, 13);
+    t.setPadding(dp(8), dp(12), dp(8), dp(4));
+    box.addView(t);
+  }
+  void controls(String id, String title, boolean vpn) throws Exception {
+    explain("━━━━  " + title + "  ━━━━");
+    toggle("🚧 صيانة " + title, flag("maint_sec", id, false), v -> setFlag("maint_sec", id, v.equals("1")));
+    if (vpn) toggle("⚠️ تنبيه VPN", flag("vpn_sec", id, vpnDefault(id)), v -> setFlag("vpn_sec", id, v.equals("1")));
+  }
+
+  @Override void admin() throws Exception {
+    if (!tab.equals("alerts")) {
+      super.admin();
+      if (tab.isEmpty()) {
+        item("🚧 الصيانة والتنبيهات\nإيقاف قسم لحاله ورسائل التنبيه", "#d32f2f", () -> go("alerts"));
+        beforeBack();
+      }
+      return;
+    }
+    screen("🚧 الصيانة والتنبيهات");
+    explain("رسالة التنبيه الأحمر اللي بتطلع فوق الأقسام. اتركها فاضية لترجع الأصلية.");
+    item("✏️ تعديل رسالة الـ VPN", "#8a2be2", () -> change("رسالة التنبيه", cfg, "vpn_msg"));
+    explain("الرسالة اللي بيشوفها الناس لما يفوتوا على قسم مسكّر للصيانة.");
+    item("✏️ تعديل رسالة صيانة القسم", "#8a2be2", () -> change("رسالة الصيانة", cfg, "sec_msg"));
+    explain("الصيانة: بتسكّر هالقسم بس، والباقي بيضل شغال.\nتنبيه VPN: بيظهر أو بيخفي المربع الأحمر.\nلتسكير التطبيق كله: النصوص والروابط ← وضع الصيانة.");
+    JSONArray a = cfg.getJSONArray("sections");
+    for (int i = 0; i < a.length(); i++) {
+      String id = a.getJSONObject(i).getString("id");
+      controls(id, name(id), !(id.equals("cut") || id.equals("hd")));
+    }
+    controls("chrome", "Google Chrome", false);
+    controls("photos", "تعديل الصور", false);
+    item("⬅️ رجوع", "#8888aa", () -> go(""));
+    backdrop();
+    ((ScrollView) box.getParent()).setForeground(null);
+  }
+}
