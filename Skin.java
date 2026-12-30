@@ -35,6 +35,7 @@ public class Skin extends Last {
   String drawn = "";
   final java.util.List<View> hidden = new java.util.ArrayList<>();
   TextView notice;
+  long offered = -1;
 
   static synchronized Python py(Context c) {
     if (!Python.isStarted()) Python.start(new AndroidPlatform(c));
@@ -56,6 +57,26 @@ public class Skin extends Last {
         .setPositiveButton("نسخ", (d, w) -> ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
             .setPrimaryClip(android.content.ClipData.newPlainText("crash", crash)))
         .setNegativeButton("إغلاق", null).show();
+  }
+
+  @Override protected void onResume() {
+    super.onResume();
+    if (apkUrl == null) return;
+    android.app.DownloadManager dm = (android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+    long id = -1;
+    try (android.database.Cursor c = dm.query(new android.app.DownloadManager.Query()
+        .setFilterByStatus(android.app.DownloadManager.STATUS_SUCCESSFUL))) {
+      while (c.moveToNext()) {
+        if (apkUrl.equals(c.getString(c.getColumnIndex(android.app.DownloadManager.COLUMN_URI))))
+          id = Math.max(id, c.getLong(c.getColumnIndex(android.app.DownloadManager.COLUMN_ID)));
+      }
+    }
+    if (id < 0 || id == offered) return;
+    android.net.Uri file = dm.getUriForDownloadedFile(id);
+    if (file == null) return;
+    offered = id;
+    startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(file, APK)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
   }
 
   @Override boolean holiday() {
