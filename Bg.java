@@ -16,6 +16,97 @@ import android.widget.*;
 import org.json.*;
 
 public class MainActivity extends More {
+  static final String PICS = String.join("\n",
+    "import yt_dlp",
+    "def pics(url):",
+    "    with yt_dlp.YoutubeDL({'ignore_no_formats_error': True}) as y:",
+    "        info = y.extract_info(url, download=False)",
+    "    out = []",
+    "    for e in (info.get('entries') or [info]):",
+    "        if not e or e.get('formats') or e.get('url'): continue",
+    "        t = [x for x in e.get('thumbnails') or [] if x.get('url')]",
+    "        if t: out.append(max(t, key=lambda x: (x.get('width') or 0) * (x.get('height') or 0))['url'])",
+    "    return chr(10).join(out)");
+
+  @Override String pinImage(String url) {
+    if (!url.contains("pin.it") && !url.contains("pinterest.") && !url.contains("instagram.")) return "";
+    String found;
+    try {
+      com.chaquo.python.Python python = py(getApplicationContext());
+      com.chaquo.python.PyObject ns = python.getBuiltins().callAttr("dict");
+      python.getBuiltins().callAttr("exec", PICS, ns);
+      found = ns.callAttr("get", "pics").call(url).toString();
+    } catch (Exception e) {
+      return "";
+    }
+    if (found.isEmpty()) return "";
+    try {
+      java.util.List<byte[]> all = new java.util.ArrayList<>();
+      for (String link : found.split("\n")) {
+        java.net.URLConnection c = new java.net.URL(link).openConnection();
+        c.setRequestProperty("User-Agent", "Mozilla/5.0");
+        all.add(read(c.getInputStream()));
+      }
+      java.util.List<Integer> chosen = new java.util.ArrayList<>();
+      if (all.size() == 1) chosen.add(0);
+      else chosen = choose(all);
+      if (chosen.isEmpty()) throw new RuntimeException("CANCEL");
+      long now = System.currentTimeMillis();
+      for (int i = 0; i < chosen.size() - 1; i++)
+        save(all.get(chosen.get(i)), "InstallMedia_" + now + "_" + i + ".jpg");
+      java.io.File last = new java.io.File(getCacheDir(), "pinpic.jpg");
+      try (java.io.FileOutputStream out = new java.io.FileOutputStream(last)) {
+        out.write(all.get(chosen.get(chosen.size() - 1)));
+      }
+      return last.getPath();
+    } catch (RuntimeException e) {
+      throw e;
+    } catch (Exception e) {
+      throw new RuntimeException(e.getMessage());
+    }
+  }
+
+  java.util.List<Integer> choose(java.util.List<byte[]> all) throws InterruptedException {
+    java.util.List<Integer> picks = new java.util.ArrayList<>();
+    java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+    runOnUiThread(() -> {
+      LinearLayout items = new LinearLayout(this);
+      items.setOrientation(LinearLayout.VERTICAL);
+      CheckBox[] boxes = new CheckBox[all.size()];
+      BitmapFactory.Options small = new BitmapFactory.Options();
+      small.inSampleSize = 4;
+      for (int i = 0; i < all.size(); i++) {
+        CheckBox check = new CheckBox(this);
+        check.setText(tr("صورة ", "Photo ") + (i + 1));
+        check.setChecked(true);
+        ImageView pic = new ImageView(this);
+        pic.setImageBitmap(BitmapFactory.decodeByteArray(all.get(i), 0, all.get(i).length, small));
+        pic.setOnClickListener(v -> check.toggle());
+        items.addView(pic, new LinearLayout.LayoutParams(-1, dp(220)));
+        items.addView(check);
+        boxes[i] = check;
+      }
+      ScrollView scroll = new ScrollView(this);
+      scroll.addView(items);
+      new AlertDialog.Builder(this).setTitle(tr("اختار الصور", "Choose photos")).setView(scroll).setCancelable(false)
+          .setPositiveButton(tr("نزّل المحدد", "Selected"), (d, w) -> {
+            for (int i = 0; i < boxes.length; i++) if (boxes[i].isChecked()) picks.add(i);
+            latch.countDown();
+          })
+          .setNeutralButton(tr("كل الصور", "All"), (d, w) -> {
+            for (int i = 0; i < boxes.length; i++) picks.add(i);
+            latch.countDown();
+          })
+          .setNegativeButton(tr("إلغاء", "Cancel"), (d, w) -> latch.countDown()).show();
+    });
+    latch.await();
+    return picks;
+  }
+
+  @Override String friendly(String m) {
+    return "CANCEL".equals(m) ? tr("تم الإلغاء", "Cancelled") : super.friendly(m);
+  }
+
   static int running;
   static boolean ok;
   static String doneText = "", workText = "";
@@ -114,8 +205,7 @@ class More extends Panel {
     }).start();
     return s;
   }
-
-  @Override String tr(String ar, String eng) {
+    @Override String tr(String ar, String eng) {
     if (english() && cfg != null && ar.equals(cfg.optString("welcome"))) return translate(ar);
     return super.tr(ar, eng);
   }
@@ -491,8 +581,7 @@ class Panel extends Skin {
     screen(title);
     View head = box.getChildAt(0), state = status;
     TextView note = alert(downMessage());
-    box.addView(note)
-      ;
+    box.addView(note);
     Button back = button(tr("رجوع", "Back"), "#8a2be2", this::home);
     LinearLayout page = box;
     page.post(() -> {
