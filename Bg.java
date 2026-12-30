@@ -81,7 +81,7 @@ public class MainActivity extends More {
   }
 }
 
-class More extends Skin {
+class More extends Panel {
   final java.util.Set<String> asked = new java.util.HashSet<>();
   final java.util.Set<Uri> picked = new java.util.HashSet<>();
   final java.util.List<Object[]> files = new java.util.ArrayList<>();
@@ -91,7 +91,7 @@ class More extends Skin {
 
   boolean english() { return pref("lang", "ar").equals("en"); }
 
-  String translate(String s) {
+  @Override String translate(String s) {
     if (!english() || s.isEmpty() || !s.matches("(?s).*[\\u0600-\\u06FF].*")) return s;
     String saved = pref("en:" + s, "");
     if (!saved.isEmpty()) return saved;
@@ -210,14 +210,9 @@ class More extends Skin {
   @Override void page(JSONObject o) throws Exception {
     super.page(o);
     String id = o.getString("id");
+    if (flag("maint_sec", id, false)) return;
     if (!(id.equals("ig") || id.equals("yt") || id.equals("pin") || id.equals("tt"))) return;
-    TextView t = label(tr("⚠️ ضروري تشوفوه\nطفّي الـ VPN قبل ما تنزّل", "⚠️ Important\nTurn off your VPN before downloading"), 17);
-    t.setTextColor(Color.WHITE);
-    t.setTypeface(Typeface.DEFAULT_BOLD);
-    GradientDrawable g = shape(0xffd32f2f);
-    g.setStroke(dp(2), 0xffffcdd2);
-    t.setBackground(g);
-    t.setPadding(dp(14), dp(12), dp(14), dp(12));
+    TextView t = alert(warning());
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
     p.setMargins(0, dp(6), 0, dp(6));
     box.addView(t, 1, p);
@@ -462,3 +457,37 @@ class More extends Skin {
         .setNegativeButton(tr("إلغاء", "Cancel"), null).show();
   }
 }
+
+class Panel extends Skin {
+  String translate(String s) { return s; }
+
+  @Override String tr(String ar, String eng) {
+    if (cfg != null && ar.startsWith("⚠️ ضروري تشوفوه") && !cfg.optString("vpn_msg").isEmpty())
+      return translate(cfg.optString("vpn_msg"));
+    return super.tr(ar, eng);
+  }
+
+  boolean flag(String key, String id, boolean def) {
+    JSONObject m = cfg.optJSONObject(key);
+    return m == null ? def : m.optBoolean(id, def);
+  }
+  void setFlag(String key, String id, boolean value) throws Exception {
+    JSONObject m = cfg.optJSONObject(key);
+    if (m == null) m = new JSONObject();
+    cfg.put(key, m.put(id, value));
+  }
+  boolean vpnDefault(String id) {
+    return id.equals("ig") || id.equals("yt") || id.equals("pin") || id.equals("tt");
+  }
+  String warning() {
+    return tr("⚠️ ضروري تشوفوه\nطفّي الـ VPN قبل ما تنزّل", "⚠️ Important\nTurn off your VPN before downloading");
+  }
+
+  TextView alert(String message) {
+    TextView t = label(message, 17);
+    t.setTextColor(Color.WHITE);
+    t.setTypeface(Typeface.DEFAULT_BOLD);
+    GradientDrawable g = shape(0xffd32f2f);
+    g.setStroke(dp(2), 0xffffcdd2);
+    t.setBackground(g);
+    t.setPadding(dp(14), dp
