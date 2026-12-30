@@ -87,7 +87,7 @@ class More extends Skin {
   final java.util.List<Object[]> files = new java.util.ArrayList<>();
   boolean picking;
   LinearLayout bar, list;
-  String query = "";
+  String query = "", raw = "";
 
   boolean english() { return pref("lang", "ar").equals("en"); }
 
@@ -107,6 +107,7 @@ class More extends Skin {
         getPreferences(0).edit().putString("en:" + s, out.toString()).apply();
         runOnUiThread(() -> {
           drawn = "";
+          raw = "";
           try { if (atHome) home(); } catch (Exception e) { toast(e); }
         });
       } catch (Exception ignored) {}
@@ -124,13 +125,70 @@ class More extends Skin {
   }
   @Override void describe(String body, int at) { super.describe(translate(body), at); }
 
+  @Override String signature() {
+    java.util.Map<String, Object> prefs = new java.util.TreeMap<>(getPreferences(0).getAll());
+    prefs.remove("cfg");
+    prefs.remove("crash");
+    return super.signature() + prefs;
+  }
+
   @Override void home() throws Exception {
+    boolean again = atHome;
+    if (again) addPin();
+    String before = signature();
+    if (again && before.equals(raw)) return;
     super.home();
+    raw = before;
+    if (again) {
+      LinearLayout page = box;
+      page.post(() -> page.post(() -> {
+        page.setAlpha(1);
+        for (int i = 0; i < page.getChildCount(); i++) {
+          View v = page.getChildAt(i);
+          v.animate().cancel();
+          v.setAlpha(1);
+          v.setTranslationY(0);
+          v.setScaleX(1);
+          v.setScaleY(1);
+          v.setRotationX(0);
+        }
+      }));
+    }
     if (!english()) return;
     translate(cfg.optString("chrome_desc"));
     translate(cfg.optString("photos_desc"));
     JSONArray a = cfg.getJSONArray("sections");
     for (int i = 0; i < a.length(); i++) translate(a.getJSONObject(i).optString("desc"));
+  }
+
+  @Override String reason(String error) {
+    String m = error.toLowerCase();
+    if (m.contains("429"))
+      return tr("❌ الموقع مشغول بطلبات كتيرة\nاستنى كم دقيقة، أو طفّي الـ VPN", "❌ Too many requests\nWait a few minutes or turn off your VPN");
+    if (m.contains("private") || m.contains("login") || m.contains("cookies"))
+      return tr("❌ المنشور خاص\nالتطبيق بينزّل المنشورات العامة بس", "❌ Private post\nOnly public posts can be downloaded");
+    if (m.contains("403"))
+      return tr("❌ الموقع رفض الطلب\nطفّي الـ VPN وحاول من جديد", "❌ The site refused\nTurn off your VPN and retry");
+    if (m.contains("404") || m.contains("unsupported") || m.contains("valid url"))
+      return tr("❌ الرابط غلط أو المنشور انحذف\nانسخ الرابط من جديد", "❌ Bad or deleted link\nCopy the link again");
+    if (m.contains("space") || m.contains("enospc"))
+      return tr("❌ ما في مساحة بالموبايل\nاحذف ملفات قديمة من التنزيلات", "❌ Not enough storage\nDelete some old downloads");
+    if (m.contains("resolve") || m.contains("connect") || m.contains("timed out") || m.contains("ssl") || m.contains("reset"))
+      return tr("❌ ما في اتصال\nتأكد من النت، أو طفّي الـ VPN", "❌ No connection\nCheck your internet or turn off your VPN");
+    return super.reason(error);
+  }
+
+  @Override void admin() throws Exception {
+    super.admin();
+    if (!tab.isEmpty()) return;
+    String[][] hints = {{"📊", "المستخدمين والتقييمات"}, {"📝", "الترحيب والإعلان والصيانة"},
+        {"📂", "الأسماء والصور والترتيب"}, {"⚙", "تشغيل وإيقاف"}, {"🌄", "خلفية التطبيق"}};
+    for (int i = 0; i < box.getChildCount(); i++) {
+      if (!(box.getChildAt(i) instanceof Button)) continue;
+      Button b = (Button) box.getChildAt(i);
+      for (String[] h : hints)
+        if (b.getText().toString().startsWith(h[0])) b.setText(b.getText() + "\n" + h[1]);
+    }
   }
 
   @Override void arrange(LinearLayout page) {
