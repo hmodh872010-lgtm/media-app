@@ -25,7 +25,7 @@ public class MainActivity extends More {
     "    for e in (info.get('entries') or [info]):",
     "        if not e or e.get('formats') or e.get('url'): continue",
     "        t = [x for x in e.get('thumbnails') or [] if x.get('url')]",
-    "        if t: out.append(max(t, key=lambda x: (x.get('width') or 0) * (x.get('height') or 0))['url'])",
+    "        if t: out.append(sorted(t, key=lambda x: (x.get('width') or 0) * (x.get('height') or 0))[-1]['url'])",
     "    return chr(10).join(out)");
 
   @Override String pinImage(String url) {
@@ -74,10 +74,11 @@ public class MainActivity extends More {
       items.setOrientation(LinearLayout.VERTICAL);
       CheckBox[] boxes = new CheckBox[all.size()];
       BitmapFactory.Options small = new BitmapFactory.Options();
-      small.inSampleSize = 4;
+      small.inSampleSize = 1;
       for (int i = 0; i < all.size(); i++) {
         CheckBox check = new CheckBox(this);
         check.setText(tr("صورة ", "Photo ") + (i + 1));
+        check.setTextColor(Color.WHITE);
         check.setChecked(true);
         ImageView pic = new ImageView(this);
         pic.setImageBitmap(BitmapFactory.decodeByteArray(all.get(i), 0, all.get(i).length, small));
@@ -97,7 +98,8 @@ public class MainActivity extends More {
             for (int i = 0; i < boxes.length; i++) picks.add(i);
             latch.countDown();
           })
-          .setNegativeButton(tr("إلغاء", "Cancel"), (d, w) -> latch.countDown()).show();
+          .setNegativeButton(tr("إلغاء", "Cancel"), (d, w) -> latch.countDown()).show()
+          .getWindow().setBackgroundDrawable(face(0xff2a0f55, 0xff0d0522, 0xff9d4dff));
     });
     latch.await();
     return picks;
