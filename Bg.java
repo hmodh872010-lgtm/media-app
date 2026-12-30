@@ -1,9 +1,21 @@
 package com.media.app;
+import ai.onnxruntime.*;
 import android.app.*;
+import android.content.ContentUris;
 import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.*;
+import android.provider.MediaStore;
+import android.text.*;
+import android.util.Size;
+import android.view.View;
+import android.widget.*;
+import org.json.*;
 
-public class MainActivity extends Last {
+public class MainActivity extends More {
   static int running;
   static boolean ok;
   static String doneText = "", workText = "";
@@ -66,5 +78,329 @@ public class MainActivity extends Last {
     if (unknown && !pref("token", "").isEmpty())
       s += "\n(للأدمن: " + error.substring(0, Math.min(180, error.length())) + ")";
     return s;
+  }
+}
+
+class More extends Skin {
+  final java.util.Set<String> asked = new java.util.HashSet<>();
+  final java.util.Set<Uri> picked = new java.util.HashSet<>();
+  final java.util.List<Object[]> files = new java.util.ArrayList<>();
+  boolean picking;
+  LinearLayout bar, list;
+  String query = "";
+
+  boolean english() { return pref("lang", "ar").equals("en"); }
+
+  String translate(String s) {
+    if (!english() || s.isEmpty() || !s.matches("(?s).*[\\u0600-\\u06FF].*")) return s;
+    String saved = pref("en:" + s, "");
+    if (!saved.isEmpty()) return saved;
+    if (asked.add(s)) new Thread(() -> {
+      try {
+        java.net.URL url = new java.net.URL(
+            "https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q="
+                + java.net.URLEncoder.encode(s, "UTF-8"));
+        String json = new String(read(url.openStream()), "UTF-8");
+        JSONArray parts = new JSONArray(json).getJSONArray(0);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < parts.length(); i++) out.append(parts.getJSONArray(i).getString(0));
+        getPreferences(0).edit().putString("en:" + s, out.toString()).apply();
+        runOnUiThread(() -> {
+          drawn = "";
+          try { if (atHome) home(); } catch (Exception e) { toast(e); }
+        });
+      } catch (Exception ignored) {}
+    }).start();
+    return s;
+  }
+
+  @Override String tr(String ar, String eng) {
+    if (english() && cfg != null && ar.equals(cfg.optString("welcome"))) return translate(ar);
+    return super.tr(ar, eng);
+  }
+  @Override TextView text(String v) {
+    if (cfg != null && (v.startsWith("📣 ") || v.equals(cfg.optString("maint_msg")))) v = translate(v);
+    return super.text(v);
+  }
+  @Override void describe(String body, int at) { super.describe(translate(body), at); }
+
+  @Override void home() throws Exception {
+    super.home();
+    if (!english()) return;
+    translate(cfg.optString("chrome_desc"));
+    translate(cfg.optString("photos_desc"));
+    JSONArray a = cfg.getJSONArray("sections");
+    for (int i = 0; i < a.length(); i++) translate(a.getJSONObject(i).optString("desc"));
+  }
+
+  @Override void arrange(LinearLayout page) {
+    if (page != box) return;
+    super.arrange(page);
+    String welcome = tr(cfg.optString("welcome"), "Welcome! Pick a section");
+    for (int i = 0; i < page.getChildCount(); i++) {
+      View v = page.getChildAt(i);
+      if (!(v instanceof TextView) || v instanceof Button) continue;
+      TextView t = (TextView) v;
+      if (!t.getText().toString().equals(welcome)) continue;
+      t.setTypeface(Typeface.create("serif", Typeface.BOLD));
+      t.setTextSize(19);
+      t.setTextColor(light() ? 0xff4b1299 : 0xffffe3fb);
+      t.setShadowLayer(14, 0, 0, light() ? Color.WHITE : 0xffd63cff);
+    }
+  }
+
+  @Override void page(JSONObject o) throws Exception {
+    super.page(o);
+    String id = o.getString("id");
+    if (!(id.equals("ig") || id.equals("yt") || id.equals("pin") || id.equals("tt"))) return;
+    TextView t = label(tr("⚠️ ضروري تشوفوه\nطفّي الـ VPN قبل ما تنزّل", "⚠️ Important\nTurn off your VPN before downloading"), 17);
+    t.setTextColor(Color.WHITE);
+    t.setTypeface(Typeface.DEFAULT_BOLD);
+    GradientDrawable g = shape(0xffd32f2f);
+    g.setStroke(dp(2), 0xffffcdd2);
+    t.setBackground(g);
+    t.setPadding(dp(14), dp(12), dp(14), dp(12));
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+    p.setMargins(0, dp(6), 0, dp(6));
+    box.addView(t, 1, p);
+  }
+
+  float[] blur(float[] in, int w, int h, int r) {
+    float[] mid = new float[w * h], out = new float[w * h];
+    for (int y = 0; y < h; y++) {
+      float sum = 0;
+      for (int x = -r; x <= r; x++) sum += in[y * w + Math.max(0, Math.min(w - 1, x))];
+      for (int x = 0; x < w; x++) {
+        mid[y * w + x] = sum / (2 * r + 1);
+        sum += in[y * w + Math.min(w - 1, x + r + 1)] - in[y * w + Math.max(0, x - r)];
+      }
+    }
+    for (int x = 0; x < w; x++) {
+      float sum = 0;
+      for (int y = -r; y <= r; y++) sum += mid[Math.max(0, Math.min(h - 1, y)) * w + x];
+      for (int y = 0; y < h; y++) {
+        out[y * w + x] = sum / (2 * r + 1);
+        sum += mid[Math.min(h - 1, y + r + 1) * w + x] - mid[Math.max(0, y - r) * w + x];
+      }
+    }
+    return out;
+  }
+
+  @Override Bitmap cutout(Bitmap src) throws Exception {
+    Bitmap rough = super.cutout(src);
+    try {
+      float k = Math.min(1f, 1024f / Math.max(src.getWidth(), src.getHeight()));
+      int w = Math.max(1, (int) (src.getWidth() * k)), h = Math.max(1, (int) (src.getHeight() * k)), n = w * h;
+      int[] color = new int[n], mask = new int[n];
+      Bitmap.createScaledBitmap(src, w, h, true).getPixels(color, 0, w, 0, 0, w, h);
+      Bitmap.createScaledBitmap(rough, w, h, true).getPixels(mask, 0, w, 0, 0, w, h);
+      float[] g = new float[n], m = new float[n], gg = new float[n], gm = new float[n];
+      for (int i = 0; i < n; i++) {
+        int c = color[i];
+        g[i] = (((c >> 16) & 255) * .299f + ((c >> 8) & 255) * .587f + (c & 255) * .114f) / 255f;
+        m[i] = (mask[i] >>> 24) / 255f;
+        gg[i] = g[i] * g[i];
+        gm[i] = g[i] * m[i];
+      }
+      int r = 6;
+      float[] mg = blur(g, w, h, r), mm = blur(m, w, h, r);
+      gg = blur(gg, w, h, r);
+      gm = blur(gm, w, h, r);
+      for (int i = 0; i < n; i++) {
+        float a = (gm[i] - mg[i] * mm[i]) / (gg[i] - mg[i] * mg[i] + .0004f);
+        gm[i] = a;
+        gg[i] = mm[i] - a * mg[i];
+      }
+      float[] ma = blur(gm, w, h, r), mb = blur(gg, w, h, r);
+      for (int i = 0; i < n; i++) {
+        float a = (ma[i] * g[i] + mb[i] - .08f) / .84f;
+        mask[i] = (int) (255 * Math.max(0, Math.min(1, a))) << 24;
+      }
+      Bitmap fine = Bitmap.createScaledBitmap(Bitmap.createBitmap(mask, w, h, Bitmap.Config.ARGB_8888),
+          src.getWidth(), src.getHeight(), true);
+      Bitmap out = src.copy(Bitmap.Config.ARGB_8888, true);
+      out.setHasAlpha(true);
+      Paint paint = new Paint();
+      paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+      new Canvas(out).drawBitmap(fine, 0, 0, paint);
+      return out;
+    } catch (Throwable e) {
+      return rough;
+    }
+  }
+
+  @Override Bitmap enhance(Bitmap src) throws Exception {
+    int w = src.getWidth(), h = src.getHeight();
+    Bitmap out = Bitmap.createBitmap(w * 3, h * 3, Bitmap.Config.ARGB_8888);
+    Canvas canvas = new Canvas(out);
+    Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    int total = ((w + 191) / 192) * ((h + 191) / 192), count = 0;
+    try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
+      options.setIntraOpNumThreads(2);
+      try (OrtSession s = OrtEnvironment.getEnvironment()
+          .createSession(read(getAssets().open("hd.onnx")), options)) {
+        for (int y = 0; y < h; y += 192)
+          for (int x = 0; x < w; x += 192) {
+            int x0 = Math.max(x - 12, 0), y0 = Math.max(y - 12, 0);
+            float[][][] r = infer(s, Bitmap.createBitmap(src, x0, y0,
+                Math.min(x + 204, w) - x0, Math.min(y + 204, h) - y0), false);
+            int cw = Math.min(192, w - x), ch = Math.min(192, h - y), tw = cw * 4, th = ch * 4;
+            int[] p = new int[tw * th];
+            for (int i = 0; i < p.length; i++) {
+              int px = (x - x0) * 4 + i % tw, py = (y - y0) * 4 + i / tw, value = 255;
+              for (int c = 0; c < 3; c++)
+                value = (value << 8) | (int) (Math.max(0, Math.min(1, r[c][py][px])) * 255 + .5f);
+              p[i] = value;
+            }
+            Bitmap tile = Bitmap.createBitmap(p, tw, th, Bitmap.Config.ARGB_8888);
+            canvas.drawBitmap(tile, null, new Rect(x * 3, y * 3, (x + cw) * 3, (y + ch) * 3), paint);
+            tile.recycle();
+            int percent = ++count * 100 / total;
+            runOnUiThread(() -> status.setText(tr("عم حسّن الصورة ", "Enhancing ") + percent + "%"));
+          }
+      }
+    }
+    return out;
+  }
+
+  @Override void downloads() throws Exception {
+    screen("📥 Downloads");
+    files.clear();
+    picked.clear();
+    picking = false;
+    query = "";
+    EditText search = new EditText(this);
+    search.setHint(tr("🔍 ابحث بالاسم", "🔍 Search by name"));
+    search.setSingleLine(true);
+    search.setTextColor(light() ? 0xff1d0b3a : Color.WHITE);
+    search.setHintTextColor(0xff9a8ab8);
+    search.setBackground(field());
+    search.setPadding(dp(18), dp(14), dp(18), dp(14));
+    box.addView(search);
+    bar = new LinearLayout(this);
+    box.addView(bar);
+    list = new LinearLayout(this);
+    list.setOrientation(LinearLayout.VERTICAL);
+    box.addView(list);
+    button(tr("رجوع", "Back"), "#8888aa", this::home);
+    if (Build.VERSION.SDK_INT >= 29) {
+      Uri base = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+      try (Cursor c = getContentResolver().query(base,
+          new String[]{"_id", "_display_name", "_size"}, null, null, "date_added DESC")) {
+        while (c.moveToNext()) {
+          String name = String.valueOf(c.getString(1));
+          if (name.endsWith(".apk")) continue;
+          Uri file = ContentUris.withAppendedId(base, c.getLong(0));
+          String type = String.valueOf(getContentResolver().getType(file));
+          files.add(new Object[]{file, name, type, c.getLong(2), null});
+        }
+      }
+    }
+    search.addTextChangedListener(new TextWatcher() {
+      public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+      public void onTextChanged(CharSequence s, int a, int b, int c) {}
+      public void afterTextChanged(Editable s) {
+        query = s.toString().toLowerCase();
+        render();
+      }
+    });
+    render();
+  }
+
+  void render() {
+    bar.removeAllViews();
+    list.removeAllViews();
+    if (!picking) {
+      if (!files.isEmpty()) cell(bar, tr("☑️ تحديد", "☑️ Select"), "#8a2be2", 52, () -> { picking = true; render(); });
+    } else {
+      cell(bar, tr("تحديد الكل", "All"), "#8a2be2", 52, () -> {
+        for (Object[] f : files)
+          if (((String) f[1]).toLowerCase().contains(query)) picked.add((Uri) f[0]);
+        render();
+      });
+      cell(bar, tr("🗑 حذف ", "🗑 Delete ") + "(" + picked.size() + ")", "#d14e4e", 52, this::deletePicked);
+      cell(bar, tr("✖ إلغاء", "✖ Cancel"), "#8888aa", 52, () -> {
+        picking = false;
+        picked.clear();
+        render();
+      });
+    }
+    String[][] groups = {{"video", tr("🎬 فيديو", "🎬 Videos")}, {"image", tr("🖼 صور", "🖼 Images")},
+        {"audio", tr("🎵 صوت", "🎵 Audio")}, {"", tr("📄 ملفات تانية", "📄 Other")}};
+    int shownCount = 0;
+    for (String[] group : groups) {
+      boolean titled = false;
+      for (Object[] f : files) {
+        String name = (String) f[1], type = (String) f[2];
+        String kind = type.startsWith("video") ? "video" : type.startsWith("image") ? "image"
+            : type.startsWith("audio") ? "audio" : "";
+        if (!kind.equals(group[0]) || !name.toLowerCase().contains(query)) continue;
+        if (!titled) {
+          TextView h = label(group[1], 18);
+          h.setTypeface(Typeface.DEFAULT_BOLD);
+          h.setPadding(0, dp(14), 0, dp(4));
+          list.addView(h);
+          titled = true;
+        }
+        row(f);
+        shownCount++;
+      }
+    }
+    if (shownCount == 0) list.addView(label(tr("ما في تحميلات", "No downloads"), 17));
+  }
+
+  void row(Object[] f) {
+    Uri file = (Uri) f[0];
+    String type = (String) f[2];
+    LinearLayout r = new LinearLayout(this);
+    r.setGravity(16);
+    r.setPadding(dp(10), dp(10), dp(10), dp(10));
+    r.setBackground(picked.contains(file) ? face(0xff6a1fd0, 0xff3b0f7a, 0xffff6ec7) : look());
+    ImageView pic = new ImageView(this);
+    pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    pic.setBackground(shape(0x44c77dff));
+    pic.setClipToOutline(true);
+    r.addView(pic, new LinearLayout.LayoutParams(dp(64), dp(64)));
+    if (f[4] != null) pic.setImageBitmap((Bitmap) f[4]);
+    else new Thread(() -> {
+      try {
+        Bitmap b = getContentResolver().loadThumbnail(file, new Size(256, 256), null);
+        f[4] = b;
+        runOnUiThread(() -> pic.setImageBitmap(b));
+      } catch (Exception ignored) {}
+    }).start();
+    String size = String.format(java.util.Locale.US, "%.1f MB", (Long) f[3] / 1048576.0);
+    TextView t = label((picking ? (picked.contains(file) ? "✅ " : "⬜ ") : "") + f[1] + "\n" + size, 14);
+    t.setMaxLines(3);
+    t.setPadding(dp(10), 0, dp(10), 0);
+    r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+    r.setOnClickListener(v -> {
+      if (!picking) { view(file, type); return; }
+      if (!picked.remove(file)) picked.add(file);
+      render();
+    });
+    r.setOnLongClickListener(v -> {
+      picking = true;
+      picked.add(file);
+      render();
+      return true;
+    });
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+    p.setMargins(0, dp(4), 0, dp(4));
+    list.addView(r, p);
+  }
+
+  void deletePicked() {
+    if (picked.isEmpty()) return;
+    new AlertDialog.Builder(this)
+        .setMessage(tr("حذف الملفات المحددة نهائياً؟", "Delete the selected files?") + " (" + picked.size() + ")")
+        .setPositiveButton(tr("حذف", "Delete"), (d, w) -> {
+          for (Uri file : picked) {
+            try { getContentResolver().delete(file, null, null); }
+            catch (Exception e) { toast(e); }
+          }
+          try { downloads(); } catch (Exception e) { toast(e); }
+        })
+        .setNegativeButton(tr("إلغاء", "Cancel"), null).show();
   }
 }
