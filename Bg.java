@@ -539,6 +539,50 @@ class More extends Panel {
   }
 }
 class Panel extends Skin {
+  void copyMenu(java.util.List<String> rows, java.util.List<String> values) {
+    Dialog dialog = new Dialog(this);
+    dialog.requestWindowFeature(1);
+    LinearLayout items = new LinearLayout(this);
+    items.setOrientation(LinearLayout.VERTICAL);
+    items.setPadding(dp(14), dp(14), dp(14), dp(14));
+    items.setBackground(face(0xff2a0f55, 0xff0d0522, 0xff9d4dff));
+    TextView title = label(tr("✨ اضغط على الشي اللي بدك تنسخه", "✨ Tap what you want to copy"), 17);
+    title.setTextColor(Color.WHITE);
+    title.setTypeface(Typeface.DEFAULT_BOLD);
+    title.setPadding(0, dp(6), 0, dp(10));
+    items.addView(title);
+    for (int i = 0; i <= rows.size(); i++) {
+      boolean close = i == rows.size(), top = i < 2;
+      String value = close ? "" : values.get(i);
+      TextView t = label(close ? tr("إغلاق", "Close") : rows.get(i), top || close ? 16 : 14);
+      t.setTextColor(Color.WHITE);
+      t.setPadding(dp(14), dp(12), dp(14), dp(12));
+      t.setBackground(top ? face(0xffd63cff, 0xff6a2bd9, 0xffffc2f0)
+          : close ? face(0xff5a5270, 0xff39324d, 0xff9a8ab8) : face(0xee3a1a6e, 0xee1c0a3d, 0xff7b4fd0));
+      if (!top && !close) {
+        t.setGravity(8388611);
+        t.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+      }
+      if (i == 2) {
+        t.setMaxLines(5);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+      }
+      t.setOnClickListener(v -> {
+        if (!close) clip(value);
+        else dialog.dismiss();
+      });
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+      p.setMargins(0, dp(4), 0, dp(4));
+      items.addView(t, p);
+    }
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(items);
+    dialog.setContentView(scroll);
+    dialog.show();
+    dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+    dialog.getWindow().setLayout(-1, -2);
+  }
+
   @Override String reason(String error) {
     if (error.toLowerCase().contains("no video"))
       return tr("❌ الموقع ما رجّع فيديو\nإذا المنشور صورة أو خاص، أو الموقع طالب تسجيل دخول",
@@ -591,10 +635,7 @@ class Panel extends Skin {
         runOnUiThread(() -> {
           free();
           status.setText(missing ? tr("انستغرام ما رجّع التعليق اللي بعتّه", "Instagram did not return that comment") : "");
-          new AlertDialog.Builder(this).setTitle(tr("اضغط على الشي اللي بدك تنسخه", "Tap what you want to copy"))
-              .setItems(rows.toArray(new String[0]), (d, w) -> clip(values.get(w)))
-              .setNegativeButton(tr("إغلاق", "Close"), null).show()
-              .getWindow().setBackgroundDrawable(face(0xff2a0f55, 0xff0d0522, 0xff9d4dff));
+          copyMenu(rows, values);
         });
       } catch (Exception e) {
         String why = String.valueOf(e.getMessage());
