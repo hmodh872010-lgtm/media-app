@@ -549,6 +549,8 @@ class Panel extends Skin {
   @Override void caption(String url) {
     if (!url.startsWith("http")) { toast(tr("الصق رابط أولاً", "Paste a link first")); return; }
     if (!url.contains("instagram.")) { super.caption(url); return; }
+    java.util.regex.Matcher link = java.util.regex.Pattern.compile("(?:comment_id=|/c/)(\\d+)").matcher(url);
+    String wanted = link.find() ? link.group(1) : "";
     busy();
     notice.setText(tr("⏳ عم جيب الوصف والتعليقات، استنى شوي", "⏳ Getting caption and comments"));
     new Thread(() -> {
@@ -560,22 +562,39 @@ class Panel extends Skin {
             "    o = {'quiet': True, 'getcomments': True, 'ignore_no_formats_error': True}",
             "    with yt_dlp.YoutubeDL(o) as y:",
             "        i = y.extract_info(u, download=False)",
-            "    c = [(x.get('author') or '') + ': ' + (x.get('text') or '') for x in (i.get('comments') or [])[:50]]",
-            "    return (i.get('description') or i.get('title') or '') + chr(30) + chr(10).join(c)"), ns);
+            "    c = [str(x.get('id')) + chr(31) + (x.get('author') or '') + ': ' + (x.get('text') or '') for x in (i.get('comments') or [])]",
+            "    return chr(30).join([i.get('description') or i.get('title') or ''] + c)"), ns);
         String[] got = ns.callAttr("get", "d").call(url).toString().split(String.valueOf((char) 30), -1);
-        String text = got[0], comments = got.length > 1 ? got[1] : "";
-        StringBuilder tags = new StringBuilder();
+        String text = got[0];
+        StringBuilder tags = new StringBuilder(), comments = new StringBuilder();
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("#[\\p{L}\\p{M}\\p{N}_]+").matcher(text);
         while (m.find()) tags.append(m.group()).append(' ');
-        String all = text + "\n\n" + tr("💬 التعليقات:", "💬 Comments:") + "\n"
-            + (comments.isEmpty() ? tr("انستغرام ما رجّع تعليقات", "Instagram returned no comments") : comments);
+        java.util.List<String> rows = new java.util.ArrayList<>(), values = new java.util.ArrayList<>();
+        boolean found = false;
+        for (int i = 1; i < got.length; i++) {
+          String[] part = got[i].split(String.valueOf((char) 31), 2);
+          if (part.length < 2) continue;
+          comments.append(part[1]).append('\n');
+          boolean mine = !wanted.isEmpty() && part[0].equals(wanted);
+          if (mine) found = true;
+          int at = mine ? 0 : rows.size();
+          rows.add(at, (mine ? "⭐ " : "💬 ") + part[1]);
+          values.add(at, part[1]);
+        }
+        rows.add(0, tr("📋 نسخ وصف وهاشتاغات وتعليقات", "📋 Copy everything"));
+        values.add(0, text + "\n\n" + comments);
+        rows.add(1, tr("#️⃣ نسخ الهاشتاغات", "#️⃣ Copy hashtags"));
+        values.add(1, tags.toString());
+        rows.add(2, "📝 " + text);
+        values.add(2, text);
+        boolean missing = !wanted.isEmpty() && !found;
         runOnUiThread(() -> {
           free();
-          status.setText("");
-          new AlertDialog.Builder(this).setMessage(all)
-              .setPositiveButton(tr("نسخ وصف وهاشتاغات وتعليقات", "Copy everything"), (d, w) -> clip(all))
-              .setNeutralButton(tr("نسخ الهاشتاغات", "Copy hashtags"), (d, w) -> clip(tags.toString()))
-              .setNegativeButton(tr("نسخ الوصف", "Copy caption"), (d, w) -> clip(text)).show();
+          status.setText(missing ? tr("انستغرام ما رجّع التعليق اللي بعتّه", "Instagram did not return that comment") : "");
+          new AlertDialog.Builder(this).setTitle(tr("اضغط على الشي اللي بدك تنسخه", "Tap what you want to copy"))
+              .setItems(rows.toArray(new String[0]), (d, w) -> clip(values.get(w)))
+              .setNegativeButton(tr("إغلاق", "Close"), null).show()
+              .getWindow().setBackgroundDrawable(face(0xff2a0f55, 0xff0d0522, 0xff9d4dff));
         });
       } catch (Exception e) {
         String why = String.valueOf(e.getMessage());
@@ -662,6 +681,14 @@ class Panel extends Skin {
       return;
     }
     super.page(o);
+    if (id.equals("ig")) {
+      String old = tr("📝 الوصف والهاشتاغات", "📝 Caption and hashtags");
+      for (int i = 0; i < box.getChildCount(); i++) {
+        View v = box.getChildAt(i);
+        if (v instanceof Button && ((Button) v).getText().toString().equals(old))
+          ((Button) v).setText(tr("📝 نسخ وصف وهاشتاغات وتعليقات", "📝 Copy caption, tags and comments"));
+      }
+    }
     if (flag("vpn_sec", id, vpnDefault(id))) box.addView(alert(warning()), 1);
   }
   @Override void web(String start) throws Exception {
