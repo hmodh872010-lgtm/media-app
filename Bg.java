@@ -173,7 +173,6 @@ public class MainActivity extends More {
     return s;
   }
 }
-
 class More extends Panel {
   final java.util.Set<String> asked = new java.util.HashSet<>();
   final java.util.Set<Uri> picked = new java.util.HashSet<>();
@@ -207,7 +206,8 @@ class More extends Panel {
     }).start();
     return s;
   }
-    @Override String tr(String ar, String eng) {
+
+  @Override String tr(String ar, String eng) {
     if (english() && cfg != null && ar.equals(cfg.optString("welcome"))) return translate(ar);
     return super.tr(ar, eng);
   }
@@ -538,8 +538,56 @@ class More extends Panel {
         .setNegativeButton(tr("إلغاء", "Cancel"), null).show();
   }
 }
-
 class Panel extends Skin {
+  @Override String reason(String error) {
+    if (error.toLowerCase().contains("no video"))
+      return tr("❌ الموقع ما رجّع فيديو\nإذا المنشور صورة أو خاص، أو الموقع طالب تسجيل دخول",
+          "❌ The site returned no video\nThe post may be a photo, private, or require login");
+    return super.reason(error);
+  }
+
+  @Override void caption(String url) {
+    if (!url.startsWith("http")) { toast(tr("الصق رابط أولاً", "Paste a link first")); return; }
+    if (!url.contains("instagram.")) { super.caption(url); return; }
+    busy();
+    notice.setText(tr("⏳ عم جيب الوصف والتعليقات، استنى شوي", "⏳ Getting caption and comments"));
+    new Thread(() -> {
+      try {
+        com.chaquo.python.PyObject b = py(getApplicationContext()).getBuiltins(), ns = b.callAttr("dict");
+        b.callAttr("exec", String.join("\n",
+            "import yt_dlp",
+            "def d(u):",
+            "    o = {'quiet': True, 'getcomments': True, 'ignore_no_formats_error': True}",
+            "    with yt_dlp.YoutubeDL(o) as y:",
+            "        i = y.extract_info(u, download=False)",
+            "    c = [(x.get('author') or '') + ': ' + (x.get('text') or '') for x in (i.get('comments') or [])[:50]]",
+            "    return (i.get('description') or i.get('title') or '') + chr(30) + chr(10).join(c)"), ns);
+        String[] got = ns.callAttr("get", "d").call(url).toString().split(String.valueOf((char) 30), -1);
+        String text = got[0], comments = got.length > 1 ? got[1] : "";
+        StringBuilder tags = new StringBuilder();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("#[\\p{L}\\p{M}\\p{N}_]+").matcher(text);
+        while (m.find()) tags.append(m.group()).append(' ');
+        String all = text + "\n\n" + tr("💬 التعليقات:", "💬 Comments:") + "\n"
+            + (comments.isEmpty() ? tr("انستغرام ما رجّع تعليقات", "Instagram returned no comments") : comments);
+        runOnUiThread(() -> {
+          free();
+          status.setText("");
+          new AlertDialog.Builder(this).setMessage(all)
+              .setPositiveButton(tr("نسخ وصف وهاشتاغات وتعليقات", "Copy everything"), (d, w) -> clip(all))
+              .setNeutralButton(tr("نسخ الهاشتاغات", "Copy hashtags"), (d, w) -> clip(tags.toString()))
+              .setNegativeButton(tr("نسخ الوصف", "Copy caption"), (d, w) -> clip(text)).show();
+        });
+      } catch (Exception e) {
+        String why = String.valueOf(e.getMessage());
+        runOnUiThread(() -> {
+          free();
+          status.setText(reason(why) + "\n\n" + tr("السبب: ", "Details: ")
+              + why.substring(0, Math.min(200, why.length())));
+        });
+      }
+    }).start();
+  }
+
   @Override TextView text(String v) {
     boolean credit = v.startsWith("المطور: OZEX") || v.startsWith("Developer: OZEX");
     if (credit && cfg != null && !cfg.optString("app_version").isEmpty())
