@@ -540,6 +540,19 @@ class More extends Panel {
 }
 
 class Panel extends Skin {
+  @Override TextView text(String v) {
+    boolean credit = v.startsWith("المطور: OZEX") || v.startsWith("Developer: OZEX");
+    if (credit && cfg != null && !cfg.optString("app_version").isEmpty())
+      v = v.substring(0, v.length() - VERSION.length()) + cfg.optString("app_version");
+    return super.text(v);
+  }
+  @Override void beforeBack() {
+    super.beforeBack();
+    if (!tab.isEmpty()) return;
+    item("🔢 رقم النسخة تحت المطور", "#8a2be2", () -> change("رقم النسخة", cfg, "app_version"));
+    super.beforeBack();
+  }
+
   String translate(String s) { return s; }
 
   @Override String tr(String ar, String eng) {
