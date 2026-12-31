@@ -539,6 +539,98 @@ class More extends Panel {
   }
 }
 class Panel extends Skin {
+  boolean fetchingApk;
+  Uri readyApk;
+
+  void install(Uri file) {
+    startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(file, APK)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+  }
+
+  @Override protected void onResume() {
+    super.onResume();
+    if (readyApk == null) return;
+    Uri file = readyApk;
+    readyApk = null;
+    install(file);
+  }
+
+  @Override void update() {
+    if (Build.VERSION.SDK_INT < 29) { super.update(); return; }
+    if (fetchingApk) return;
+    fetchingApk = true;
+    String link = apkUrl;
+    status.setText(tr("التحديث: عم يتصل...", "Update: connecting..."));
+    new Thread(() -> {
+      java.io.File part = new java.io.File(getCacheDir(), "update_" + link.hashCode() + ".part");
+      boolean complete = false;
+      String error = "";
+      for (int attempt = 0; attempt < 5 && !complete; attempt++) {
+        try {
+          long have = part.length();
+          java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(link).openConnection();
+          c.setConnectTimeout(15000);
+          c.setReadTimeout(20000);
+          if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
+          int code = c.getResponseCode();
+          if (code == 416) { part.delete(); continue; }
+          if (code != 200 && code != 206) throw new java.io.IOException("HTTP " + code);
+          boolean more = code == 206;
+          if (!more) have = 0;
+          long length = c.getContentLengthLong(), total = have + length, got = have;
+          try (java.io.InputStream in = c.getInputStream();
+               java.io.OutputStream out = new java.io.FileOutputStream(part, more)) {
+            byte[] buffer = new byte[65536];
+            int shown = -1;
+            for (int n; (n = in.read(buffer)) > 0; ) {
+              out.write(buffer, 0, n);
+              got += n;
+              int percent = length > 0 ? (int) (got * 100 / total) : 0;
+              if (percent != shown) {
+                shown = percent;
+                runOnUiThread(() -> status.setText(tr("التحديث: ", "Update: ") + percent + "%"));
+              }
+            }
+          }
+          complete = length <= 0 || got >= total;
+        } catch (Exception e) {
+          error = String.valueOf(e.getMessage());
+          runOnUiThread(() -> status.setText(tr("الاتصال ضعيف، عم جرّب من جديد...", "Retrying...")));
+          SystemClock.sleep(2000);
+        }
+      }
+      Uri file = null;
+      if (complete) {
+        try {
+          android.content.ContentValues values = new android.content.ContentValues();
+          values.put(MediaStore.Downloads.DISPLAY_NAME, "InstallMedia_update_" + System.currentTimeMillis() + ".apk");
+          values.put(MediaStore.Downloads.MIME_TYPE, APK);
+          file = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+          try (java.io.OutputStream out = getContentResolver().openOutputStream(file)) {
+            java.nio.file.Files.copy(part.toPath(), out);
+          }
+          part.delete();
+        } catch (Exception e) {
+          error = String.valueOf(e.getMessage());
+          file = null;
+        }
+      }
+      Uri result = file;
+      String why = error;
+      runOnUiThread(() -> {
+        fetchingApk = false;
+        if (result == null) {
+          status.setText(tr("ما قدرت نزّل التحديث. جرّب شبكة تانية أو شغّل الـ VPN", "Update failed. Try another network or a VPN")
+              + "\n" + why);
+          return;
+        }
+        status.setText(tr("التحديث جاهز ✅", "Update ready ✅"));
+        if (hasWindowFocus()) install(result);
+        else readyApk = result;
+      });
+    }).start();
+  }
+
   void copyMenu(java.util.List<String> rows, java.util.List<String> values) {
     Dialog dialog = new Dialog(this);
     dialog.requestWindowFeature(1);
@@ -552,7 +644,8 @@ class Panel extends Skin {
     title.setPadding(0, dp(6), 0, dp(10));
     items.addView(title);
     for (int i = 0; i <= rows.size(); i++) {
-      boolean close = i == rows.size(), top = i < 2;
+      boolean close = i == rows.size();
+      boolean top = !close && (rows.get(i).startsWith("📋") || rows.get(i).startsWith("#️⃣"));
       String value = close ? "" : values.get(i);
       TextView t = label(close ? tr("إغلاق", "Close") : rows.get(i), top || close ? 16 : 14);
       t.setTextColor(Color.WHITE);
@@ -563,7 +656,7 @@ class Panel extends Skin {
         t.setGravity(8388611);
         t.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
       }
-      if (i == 2) {
+      if (!close && rows.get(i).startsWith("📝")) {
         t.setMaxLines(5);
         t.setEllipsize(TextUtils.TruncateAt.END);
       }
@@ -614,24 +707,29 @@ class Panel extends Skin {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("#[\\p{L}\\p{M}\\p{N}_]+").matcher(text);
         while (m.find()) tags.append(m.group()).append(' ');
         java.util.List<String> rows = new java.util.ArrayList<>(), values = new java.util.ArrayList<>();
-        boolean found = false;
+        String mine = null;
         for (int i = 1; i < got.length; i++) {
           String[] part = got[i].split(String.valueOf((char) 31), 2);
           if (part.length < 2) continue;
           comments.append(part[1]).append('\n');
-          boolean mine = !wanted.isEmpty() && part[0].equals(wanted);
-          if (mine) found = true;
-          int at = mine ? 0 : rows.size();
-          rows.add(at, (mine ? "⭐ " : "💬 ") + part[1]);
-          values.add(at, part[1]);
+          if (!wanted.isEmpty() && part[0].equals(wanted)) mine = part[1];
+          rows.add("💬 " + part[1]);
+          values.add(part[1]);
         }
-        rows.add(0, tr("📋 نسخ وصف وهاشتاغات وتعليقات", "📋 Copy everything"));
-        values.add(0, text + "\n\n" + comments);
-        rows.add(1, tr("#️⃣ نسخ الهاشتاغات", "#️⃣ Copy hashtags"));
-        values.add(1, tags.toString());
-        rows.add(2, "📝 " + text);
-        values.add(2, text);
-        boolean missing = !wanted.isEmpty() && !found;
+        if (mine != null) {
+          rows.clear();
+          values.clear();
+          rows.add("⭐ " + mine);
+          values.add(mine);
+        } else {
+          rows.add(0, tr("📋 نسخ وصف وهاشتاغات وتعليقات", "📋 Copy everything"));
+          values.add(0, text + "\n\n" + comments);
+          rows.add(1, tr("#️⃣ نسخ الهاشتاغات", "#️⃣ Copy hashtags"));
+          values.add(1, tags.toString());
+          rows.add(2, "📝 " + text);
+          values.add(2, text);
+        }
+        boolean missing = !wanted.isEmpty() && mine == null;
         runOnUiThread(() -> {
           free();
           status.setText(missing ? tr("انستغرام ما رجّع التعليق اللي بعتّه", "Instagram did not return that comment") : "");
