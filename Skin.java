@@ -21,13 +21,14 @@ public class Skin extends Last {
   static final String PIC = String.join("\n",
     "import yt_dlp, urllib.request as u",
     "def pic(url, folder):",
-    "    with yt_dlp.YoutubeDL({'ignore_no_formats_error': True, 'noplaylist': True}) as y:",
+    "    with yt_dlp.YoutubeDL({'ignore_no_formats_error': True}) as y:",
     "        info = y.extract_info(url, download=False)",
-    "    if info.get('formats') or info.get('url'): return ''",
-    "    pics = [t for t in info.get('thumbnails') or [] if 'pinimg.com' in t.get('url', '')]",
+    "    if info.get('entries'): info = next((e for e in info['entries'] if e and not e.get('formats')), info)",
+    "    if info.get('entries') or info.get('formats') or info.get('url'): return ''",
+    "    pics = [t for t in info.get('thumbnails') or [] if t.get('url')]",
     "    if not pics: return ''",
     "    src = max(pics, key=lambda t: (t.get('width') or 0) * (t.get('height') or 0))['url']",
-    "    path = folder + '/pinpic.' + src.split('.')[-1]",
+    "    path = folder + '/pinpic.jpg'",
     "    data = u.urlopen(u.Request(src, headers={'User-Agent': 'Mozilla/5.0'}), timeout=30).read()",
     "    open(path, 'wb').write(data)",
     "    return path");
@@ -149,8 +150,7 @@ public class Skin extends Last {
     public void setColorFilter(ColorFilter f) {}
     public int getOpacity() { return PixelFormat.OPAQUE; }
   }
-
-  void backdrop() {
+    void backdrop() {
     getWindow().setStatusBarColor(0xff0a0118);
     if (holiday()) return;
     if (neon == null) neon = load("neon_bg.jpg");
@@ -272,7 +272,13 @@ public class Skin extends Last {
       accent(c, "photos");
       cards.add(Math.max(0, Math.min(cards.size(), cfg.optInt("photos_pos", 99))), c);
     }
-    int first = at;
+    if (on("chrome")) {
+      String t = cfg.optString("chrome_title"), img = cfg.optString("chrome_img");
+      LinearLayout c = card(img.isEmpty() ? "chrome.png" : img, t.isEmpty() ? "Google Chrome" : t,
+          tr("تحميل الفيديوهات", "Video download"), false, () -> web(""));
+      accent(c, "chrome");
+      cards.add(Math.max(0, Math.min(cards.size(), cfg.optInt("chrome_pos", 0))), c);
+    }
     LinearLayout r = null;
     for (View c : cards) {
       if (r == null || r.getChildCount() == 2) {
@@ -284,14 +290,17 @@ public class Skin extends Last {
       p.setMargins(dp(3), dp(3), dp(3), dp(3));
       r.addView(c, p);
     }
-    if (on("chrome")) {
-      String t = cfg.optString("chrome_title"), img = cfg.optString("chrome_img");
-      LinearLayout c = card(img.isEmpty() ? "chrome.png" : img,
-          t.isEmpty() ? tr("تحميل من Google Chrome", "Download from Chrome") : t, null, true, () -> web(""));
-      accent(c, "chrome");
-      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(72));
-      p.setMargins(dp(12), dp(16), dp(12), dp(4));
-      box.addView(c, first + Math.max(0, Math.min(at - first, cfg.optInt("chrome_pos", 0))), p);
+    for (int i = 0; i < box.getChildCount(); i++) {
+      View v = box.getChildAt(i);
+      if (!(v instanceof Button) || !((Button) v).getText().toString().startsWith("🚀")) continue;
+      String msg = cfg.optString("update_msg");
+      TextView tip = label(msg.isEmpty() ? tr("⚠️ شغّل الـ VPN للتحديث", "⚠️ Turn on your VPN to update") : msg, 13);
+      tip.setTextColor(Color.WHITE);
+      tip.setBackground(shape(0xccd32f2f));
+      tip.setPadding(dp(12), dp(6), dp(12), dp(6));
+      tip.setTag("keep");
+      box.addView(tip, i + 1);
+      break;
     }
   }
 
@@ -326,7 +335,7 @@ public class Skin extends Last {
         t.setTextColor(light() ? 0xff1d0b3a : Color.WHITE);
         t.setShadowLayer(6, 0, 0, light() ? Color.WHITE : Color.BLACK);
         t.setPadding(dp(8), dp(4), dp(8), dp(4));
-      } else if (t.getBackground() != null) t.setBackground(field());
+      } else if (t.getBackground() != null && t.getTag() == null) t.setBackground(field());
     }
     if (atHome && page.getChildAt(0) instanceof LinearLayout) {
       LinearLayout top = (LinearLayout) page.getChildAt(0);
@@ -373,7 +382,7 @@ public class Skin extends Last {
     notice = null;
   }
   String pinImage(String url) {
-    if (!url.contains("pin.it") && !url.contains("pinterest.")) return "";
+    if (!url.contains("pin.it") && !url.contains("pinterest.") && !url.contains("instagram.")) return "";
     try {
       Python python = py(getApplicationContext());
       PyObject ns = python.getBuiltins().callAttr("dict");
@@ -440,7 +449,7 @@ public class Skin extends Last {
     item("⬅️ رجوع", PURPLE, () -> go("sections"));
   }
   @Override void admin() throws Exception {
-    if (tab.equals("chrome")) editor("chrome", "🌍 Google Chrome", 3);
+    if (tab.equals("chrome")) editor("chrome", "🌍 Google Chrome", 6);
     else if (tab.equals("photos")) editor("photos", "🖼 تعديل الصور", 5);
     else {
       super.admin();
@@ -449,6 +458,8 @@ public class Skin extends Last {
         beforeBack();
       } else if (tab.equals("features")) {
         feature("🎄 زينة الكريسماس (لحد 1/1/2027)", "xmas");
+        beforeBack();
+        item("✏️ تنبيه الـ VPN تحت زر التحديث", PURPLE, () -> change("تنبيه التحديث", cfg, "update_msg"));
         beforeBack();
       }
       backdrop();
