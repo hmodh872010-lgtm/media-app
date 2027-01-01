@@ -272,13 +272,7 @@ public class Skin extends Last {
       accent(c, "photos");
       cards.add(Math.max(0, Math.min(cards.size(), cfg.optInt("photos_pos", 99))), c);
     }
-    if (on("chrome")) {
-      String t = cfg.optString("chrome_title"), img = cfg.optString("chrome_img");
-      LinearLayout c = card(img.isEmpty() ? "chrome.png" : img, t.isEmpty() ? "Google Chrome" : t,
-          tr("تحميل الفيديوهات", "Video download"), false, () -> web(""));
-      accent(c, "chrome");
-      cards.add(Math.max(0, Math.min(cards.size(), cfg.optInt("chrome_pos", 0))), c);
-    }
+    int first = at;
     LinearLayout r = null;
     for (View c : cards) {
       if (r == null || r.getChildCount() == 2) {
@@ -289,6 +283,15 @@ public class Skin extends Last {
       LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(84), 1);
       p.setMargins(dp(3), dp(3), dp(3), dp(3));
       r.addView(c, p);
+    }
+    if (on("chrome")) {
+      String t = cfg.optString("chrome_title"), img = cfg.optString("chrome_img");
+      LinearLayout c = card(img.isEmpty() ? "chrome.png" : img,
+          t.isEmpty() ? tr("تحميل من Google Chrome", "Download from Chrome") : t, null, true, () -> web(""));
+      accent(c, "chrome");
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(72));
+      p.setMargins(dp(12), dp(16), dp(12), dp(4));
+      box.addView(c, first + Math.max(0, Math.min(at - first, cfg.optInt("chrome_pos", 0))), p);
     }
     for (int i = 0; i < box.getChildCount(); i++) {
       View v = box.getChildAt(i);
@@ -359,6 +362,10 @@ public class Skin extends Last {
   @Override void page(JSONObject o) throws Exception {
     super.page(o);
     paintButtons(box, o.getString("id").equals("pin"));
+  }
+  @Override void web(String start) throws Exception {
+    super.web(start);
+    paintButtons(box, false);
   }
 
   void busy() {
@@ -449,7 +456,7 @@ public class Skin extends Last {
     item("⬅️ رجوع", PURPLE, () -> go("sections"));
   }
   @Override void admin() throws Exception {
-    if (tab.equals("chrome")) editor("chrome", "🌍 Google Chrome", 6);
+    if (tab.equals("chrome")) editor("chrome", "🌍 Google Chrome", 3);
     else if (tab.equals("photos")) editor("photos", "🖼 تعديل الصور", 5);
     else {
       super.admin();
