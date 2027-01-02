@@ -717,8 +717,7 @@ class Panel extends Skin {
     dialog.setContentView(page);
     dialog.show();
   }
-
-  boolean fetchingApk;
+    boolean fetchingApk;
   Uri readyApk;
 
   void install(Uri file) {
@@ -1018,4 +1017,51 @@ class Panel extends Skin {
     else super.photos();
   }
 
-  void explain(St
+  void explain(String text) {
+    TextView t = label(text, 13);
+    t.setPadding(dp(8), dp(12), dp(8), dp(4));
+    box.addView(t);
+  }
+  void controls(String id, String title, boolean vpn) throws Exception {
+    explain("━━━━  " + title + "  ━━━━");
+    toggle("🚧 صيانة " + title, flag("maint_sec", id, false), v -> setFlag("maint_sec", id, v.equals("1")));
+    if (vpn) toggle("⚠️ تنبيه VPN", flag("vpn_sec", id, vpnDefault(id)), v -> setFlag("vpn_sec", id, v.equals("1")));
+  }
+
+  @Override void admin() throws Exception {
+    if (!tab.equals("alerts")) {
+      super.admin();
+      if (tab.equals("stats")) {
+        long latest = Math.max(versionCode(), Long.parseLong(pref("upd_tag", "0")));
+        TextView line = text("🚀 عم أحسب المستخدمين على آخر تحديث...");
+        line.setTextSize(19);
+        beforeBack();
+        new Thread(() -> {
+          String out = "🚀 المستخدمين على آخر تحديث (" + latest + "): " + value("v_" + latest);
+          runOnUiThread(() -> line.setText(out));
+        }).start();
+      }
+      if (tab.isEmpty()) {
+        item("🚧 الصيانة والتنبيهات\nإيقاف قسم لحاله ورسائل التنبيه", "#d32f2f", () -> go("alerts"));
+        beforeBack();
+      }
+      return;
+    }
+    screen("🚧 الصيانة والتنبيهات");
+    explain("رسالة التنبيه الأحمر اللي بتطلع فوق الأقسام. اتركها فاضية لترجع الأصلية.");
+    item("✏️ تعديل رسالة الـ VPN", "#8a2be2", () -> change("رسالة التنبيه", cfg, "vpn_msg"));
+    explain("الرسالة اللي بيشوفها الناس لما يفوتوا على قسم مسكّر للصيانة.");
+    item("✏️ تعديل رسالة صيانة القسم", "#8a2be2", () -> change("رسالة الصيانة", cfg, "sec_msg"));
+    explain("الصيانة: بتسكّر هالقسم بس، والباقي بيضل شغال.\nتنبيه VPN: بيظهر أو بيخفي المربع الأحمر.\nلتسكير التطبيق كله: النصوص والروابط ← وضع الصيانة.");
+    JSONArray a = cfg.getJSONArray("sections");
+    for (int i = 0; i < a.length(); i++) {
+      String id = a.getJSONObject(i).getString("id");
+      controls(id, name(id), !(id.equals("cut") || id.equals("hd")));
+    }
+    controls("chrome", "Google Chrome", false);
+    controls("photos", "تعديل الصور", false);
+    item("⬅️ رجوع", "#8888aa", () -> go(""));
+    backdrop();
+    ((ScrollView) box.getParent()).setForeground(null);
+  }
+}
