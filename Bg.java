@@ -495,7 +495,10 @@ class More extends Panel {
     pic.setBackground(shape(0x44c77dff));
     pic.setClipToOutline(true);
     r.addView(pic, new LinearLayout.LayoutParams(dp(64), dp(64)));
-    if (f[4] != null) pic.setImageBitmap((Bitmap) f[4]);
+    if (type.startsWith("audio")) {
+      pic.setImageResource(android.R.drawable.ic_media_play);
+      pic.setScaleType(ImageView.ScaleType.CENTER);
+    } else if (f[4] != null) pic.setImageBitmap((Bitmap) f[4]);
     else new Thread(() -> {
       try {
         Bitmap b = getContentResolver().loadThumbnail(file, new Size(256, 256), null);
@@ -539,6 +542,182 @@ class More extends Panel {
   }
 }
 class Panel extends Skin {
+  long versionCode() {
+    try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; }
+    catch (Exception e) { return 0; }
+  }
+
+  @Override protected void onCreate(Bundle b) {
+    super.onCreate(b);
+    String version = String.valueOf(versionCode());
+    if (pref("seen_v", "").equals(version)) return;
+    new Thread(() -> {
+      try {
+        http("GET", COUNT + "hit" + SPACE + "v_" + version, null);
+        getPreferences(0).edit().putString("seen_v", version).apply();
+      } catch (Exception ignored) {}
+    }).start();
+  }
+
+  @Override void fetch(String url) throws Exception {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        super.fetch(url);
+        return;
+      } catch (Exception e) {
+        String m = String.valueOf(e.getMessage()).toLowerCase();
+        boolean temporary = m.contains("timed out") || m.contains("reset") || m.contains("connect")
+            || m.contains("resolve") || m.contains("ssl") || m.contains("unable to download");
+        if (attempt >= 3 || !temporary || m.contains("private") || m.contains("404") || m.contains("stopped"))
+          throw e;
+        int next = attempt + 1;
+        runOnUiThread(() -> status.setText(tr("عم جرّب من جديد ", "Retrying ") + next + "/3"));
+        SystemClock.sleep(2500);
+      }
+    }
+  }
+
+  @Override protected void onActivityResult(int req, int res, Intent data) {
+    if (req != 3) { super.onActivityResult(req, res, data); return; }
+    if (res != RESULT_OK || data == null) return;
+    work(() -> {
+      byte[] bytes = read(getContentResolver().openInputStream(data.getData()));
+      BitmapFactory.Options o = new BitmapFactory.Options();
+      o.inJustDecodeBounds = true;
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+      int sample = 1;
+      while (Math.max(o.outWidth, o.outHeight) / sample > 2400) sample *= 2;
+      o.inJustDecodeBounds = false;
+      o.inSampleSize = sample;
+      Bitmap picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+      runOnUiThread(() -> crop(picture));
+    });
+  }
+
+  class Cropper extends View {
+    final Bitmap picture;
+    final Matrix matrix = new Matrix();
+    final RectF frame = new RectF();
+    final android.view.ScaleGestureDetector zoom;
+    final Paint paint = new Paint(3);
+    final float ratio;
+    float x, y;
+    int fingers;
+
+    Cropper(Bitmap picture, float ratio) {
+      super(Panel.this);
+      this.picture = picture;
+      this.ratio = ratio;
+      zoom = new android.view.ScaleGestureDetector(Panel.this,
+          new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(android.view.ScaleGestureDetector d) {
+              matrix.postScale(d.getScaleFactor(), d.getScaleFactor(), d.getFocusX(), d.getFocusY());
+              fit();
+              return true;
+            }
+          });
+    }
+    float smallest() {
+      return Math.max(frame.width() / picture.getWidth(), frame.height() / picture.getHeight());
+    }
+    void fit() {
+      float[] v = new float[9];
+      matrix.getValues(v);
+      float min = smallest(), now = v[Matrix.MSCALE_X];
+      if (now < min) matrix.postScale(min / now, min / now, frame.centerX(), frame.centerY());
+      if (now > min * 5) matrix.postScale(min * 5 / now, min * 5 / now, frame.centerX(), frame.centerY());
+      RectF r = new RectF(0, 0, picture.getWidth(), picture.getHeight());
+      matrix.mapRect(r);
+      float dx = r.left > frame.left ? frame.left - r.left : r.right < frame.right ? frame.right - r.right : 0;
+      float dy = r.top > frame.top ? frame.top - r.top : r.bottom < frame.bottom ? frame.bottom - r.bottom : 0;
+      matrix.postTranslate(dx, dy);
+      invalidate();
+    }
+    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+      float height = h * .96f, width = height * ratio;
+      if (width > w * .92f) {
+        width = w * .92f;
+        height = width / ratio;
+      }
+      frame.set((w - width) / 2, (h - height) / 2, (w + width) / 2, (h + height) / 2);
+      float k = smallest();
+      matrix.setScale(k, k);
+      matrix.postTranslate(frame.centerX() - picture.getWidth() * k / 2, frame.centerY() - picture.getHeight() * k / 2);
+      fit();
+    }
+    @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+      zoom.onTouchEvent(e);
+      if (e.getActionMasked() == 2 && e.getPointerCount() == 1 && fingers == 1) {
+        matrix.postTranslate(e.getX() - x, e.getY() - y);
+        fit();
+      }
+      fingers = e.getPointerCount();
+      x = e.getX();
+      y = e.getY();
+      return true;
+    }
+    @Override protected void onDraw(Canvas c) {
+      c.drawBitmap(picture, matrix, paint);
+      Paint shade = new Paint();
+      shade.setColor(0xbb000000);
+      c.drawRect(0, 0, getWidth(), frame.top, shade);
+      c.drawRect(0, frame.bottom, getWidth(), getHeight(), shade);
+      c.drawRect(0, frame.top, frame.left, frame.bottom, shade);
+      c.drawRect(frame.right, frame.top, getWidth(), frame.bottom, shade);
+      shade.setColor(0xffd63cff);
+      shade.setStyle(Paint.Style.STROKE);
+      shade.setStrokeWidth(dp(2));
+      c.drawRect(frame, shade);
+    }
+    Bitmap result() {
+      float k = Math.min(3f, 1920f / frame.height());
+      Bitmap out = Bitmap.createBitmap((int) (frame.width() * k), (int) (frame.height() * k), Bitmap.Config.ARGB_8888);
+      Canvas c = new Canvas(out);
+      c.scale(k, k);
+      c.translate(-frame.left, -frame.top);
+      c.drawBitmap(picture, matrix, paint);
+      return out;
+    }
+  }
+
+  void crop(Bitmap picture) {
+    View screen = (View) box.getParent();
+    float ratio = screen.getHeight() > 0 ? (float) screen.getWidth() / screen.getHeight() : 9f / 19f;
+    Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar);
+    LinearLayout page = new LinearLayout(this);
+    page.setOrientation(LinearLayout.VERTICAL);
+    page.setBackgroundColor(0xff0d0522);
+    TextView tips = label(tr("💡 حرّك الصورة بإصبعك، وكبّرها بإصبعين\nخلّي الوجه أو الشي المهم بالنص، والصورة الطولية والهادية بتطلع أحلى",
+        "💡 Drag to move, pinch to zoom\nKeep the main subject centred. Tall, calm photos look best"), 14);
+    tips.setTextColor(Color.WHITE);
+    tips.setPadding(dp(12), dp(10), dp(12), dp(10));
+    page.addView(tips);
+    Cropper cropper = new Cropper(picture, ratio);
+    page.addView(cropper, new LinearLayout.LayoutParams(-1, 0, 1));
+    LinearLayout row = new LinearLayout(this);
+    String[] names = {tr("✅ حطها خلفية", "✅ Set background"), tr("✖ إلغاء", "✖ Cancel")};
+    for (int i = 0; i < 2; i++) {
+      boolean save = i == 0;
+      TextView b = label(names[i], 16);
+      b.setTextColor(Color.WHITE);
+      b.setPadding(dp(10), dp(16), dp(10), dp(16));
+      b.setBackground(save ? face(0xffd63cff, 0xff6a2bd9, 0xffffc2f0) : face(0xff5a5270, 0xff39324d, 0xff9a8ab8));
+      b.setOnClickListener(v -> {
+        if (save) {
+          try (java.io.OutputStream out = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "user_bg.jpg"))) {
+            cropper.result().compress(Bitmap.CompressFormat.JPEG, 90, out);
+          } catch (Exception e) { toast(e); }
+        }
+        dialog.dismiss();
+        if (save) try { home(); } catch (Exception e) { toast(e); }
+      });
+      row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+    page.addView(row);
+    dialog.setContentView(page);
+    dialog.show();
+  }
+
   boolean fetchingApk;
   Uri readyApk;
 
@@ -839,41 +1018,4 @@ class Panel extends Skin {
     else super.photos();
   }
 
-  void explain(String text) {
-    TextView t = label(text, 13);
-    t.setPadding(dp(8), dp(12), dp(8), dp(4));
-    box.addView(t);
-  }
-  void controls(String id, String title, boolean vpn) throws Exception {
-    explain("━━━━  " + title + "  ━━━━");
-    toggle("🚧 صيانة " + title, flag("maint_sec", id, false), v -> setFlag("maint_sec", id, v.equals("1")));
-    if (vpn) toggle("⚠️ تنبيه VPN", flag("vpn_sec", id, vpnDefault(id)), v -> setFlag("vpn_sec", id, v.equals("1")));
-  }
-
-  @Override void admin() throws Exception {
-    if (!tab.equals("alerts")) {
-      super.admin();
-      if (tab.isEmpty()) {
-        item("🚧 الصيانة والتنبيهات\nإيقاف قسم لحاله ورسائل التنبيه", "#d32f2f", () -> go("alerts"));
-        beforeBack();
-      }
-      return;
-    }
-    screen("🚧 الصيانة والتنبيهات");
-    explain("رسالة التنبيه الأحمر اللي بتطلع فوق الأقسام. اتركها فاضية لترجع الأصلية.");
-    item("✏️ تعديل رسالة الـ VPN", "#8a2be2", () -> change("رسالة التنبيه", cfg, "vpn_msg"));
-    explain("الرسالة اللي بيشوفها الناس لما يفوتوا على قسم مسكّر للصيانة.");
-    item("✏️ تعديل رسالة صيانة القسم", "#8a2be2", () -> change("رسالة الصيانة", cfg, "sec_msg"));
-    explain("الصيانة: بتسكّر هالقسم بس، والباقي بيضل شغال.\nتنبيه VPN: بيظهر أو بيخفي المربع الأحمر.\nلتسكير التطبيق كله: النصوص والروابط ← وضع الصيانة.");
-    JSONArray a = cfg.getJSONArray("sections");
-    for (int i = 0; i < a.length(); i++) {
-      String id = a.getJSONObject(i).getString("id");
-      controls(id, name(id), !(id.equals("cut") || id.equals("hd")));
-    }
-    controls("chrome", "Google Chrome", false);
-    controls("photos", "تعديل الصور", false);
-    item("⬅️ رجوع", "#8888aa", () -> go(""));
-    backdrop();
-    ((ScrollView) box.getParent()).setForeground(null);
-  }
-}
+  void explain(St
